@@ -1,2 +1,7 @@
 # Pinned versions. Dependabot (.github/dependabot.yml) proposes updates.
 requests==2.34.2
+streamlit==1.68.0
+pandas==3.1.2
+bcrypt==5.1.0
+pyotp==2.12.4
+segno==1.6.6

@@ -1,21 +1,104 @@
 # MSP Security Dashboard for Sophos Central partners
+#   Start:  bash start.sh     Stop:  bash stop.sh     Status:  bash status.sh
 #
-# Right now this file only holds the API probe. The collector, the web
-# dashboard and the https proxy are added in the next step of the build.
+# The ':z' on each folder lets containers use it on servers with SELinux
+# (Rocky / Red Hat). Docker ignores it where SELinux is off (Ubuntu).
 #
-# Hardening: the container runs as an ordinary user, can't gain extra
-# privileges, and has every Linux capability removed.
+# Hardening: no container can gain extra privileges, and every container has a
+# read-only file system and memory and process limits. The Python containers
+# run as an ordinary user with every Linux capability removed; the proxy keeps
+# only the few nginx needs to start. Only the collector ever receives the
+# Sophos secret.
+
+# Container logs are capped (3 files of 10 MB each per container), so they can't fill the disk.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+# One image shared by every Python service, so the on-demand tools (add-user,
+# audit, probe) always run the same, freshly updated code as the dashboard.
+# Only the collector builds it; the others use what it built.
+x-python: &python
+  <<: *logging
+  image: msp-security-dashboard-app:local
+  pull_policy: never
+  env_file: .env
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  pids_limit: 200
+  restart: unless-stopped
 
 services:
-  # One-off check of what your read-only credential can reach: bash probe-api.sh
-  probe:
+  # Pulls tenants, cases and detections from Sophos on their schedules
+  collector:
+    <<: *python
     build: .
-    command: ["python", "-m", "app.probe"]
-    env_file: .env
+    pull_policy: build
+    command: ["python", "-m", "app.collector"]
+    mem_limit: 512m
+    volumes:
+      - ./data:/data:z
+
+  # The web dashboard. Not reachable directly; only through the https proxy below.
+  web:
+    <<: *python
+    mem_limit: 1g
+    environment:
+      # The web page never needs the Sophos secret
+      SOPHOS_CLIENT_ID: ""
+      SOPHOS_CLIENT_SECRET: ""
+      HOME: /tmp
+    volumes:
+      - ./data:/data:z
+      - ./branding:/branding:ro,z
+    expose:
+      - "8501"
+
+  # Encrypts the web traffic (https). Makes its own certificate on first start.
+  proxy:
+    <<: *logging
+    build: ./nginx
     security_opt: ["no-new-privileges:true"]
+    # nginx starts as root only to open ports 80/443 and read the certificate,
+    # then serves pages as its own unprivileged user.
     cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE, DAC_OVERRIDE]
     read_only: true
-    tmpfs: [/tmp]
-    pids_limit: 100
+    tmpfs: [/var/cache/nginx, /run, /var/run, /etc/nginx/conf.d, /tmp]
     mem_limit: 256m
+    pids_limit: 100
+    ports:
+      # LISTEN_ADDRESS (optional) limits the dashboard to one of the server's addresses
+      - "${LISTEN_ADDRESS:+${LISTEN_ADDRESS}:}${HTTPS_PORT:-443}:443"
+      - "${LISTEN_ADDRESS:+${LISTEN_ADDRESS}:}${HTTP_PORT:-80}:80"
+    environment:
+      CERT_NAME: ${SERVER_NAME:-security-dashboard}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+    volumes:
+      - ./certs:/etc/nginx/certs:z
+    depends_on:
+      - web
+    restart: unless-stopped
+
+  # One-off check of what your read-only credential can reach: sudo bash probe-api.sh
+  probe:
+    <<: *python
+    command: ["python", "-m", "app.probe"]
+    restart: "no"
+    mem_limit: 256m
+    profiles: ["tools"]
+
+  # Account and audit commands (bash add-user.sh, bash audit.sh): run on demand only
+  tools:
+    <<: *python
+    command: ["python", "-m", "app.users", "list"]
+    restart: "no"
+    environment:
+      SOPHOS_CLIENT_ID: ""
+      SOPHOS_CLIENT_SECRET: ""
+    volumes:
+      - ./data:/data:z
     profiles: ["tools"]

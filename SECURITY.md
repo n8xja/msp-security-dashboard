@@ -4,24 +4,53 @@
 
 Please report security problems **privately** through GitHub: on this project's page, open **Security → Report a vulnerability**. Don't open a public issue.
 
-We welcome good-faith security research on your own installation. We won't take legal action against anyone who reports a problem in good faith, avoids harming other people's data, and gives us reasonable time to fix it before talking about it publicly. Once fixed, serious problems get a public GitHub Security Advisory.
+We welcome good-faith security research on your own installation. We won't take legal action against anyone who reports a problem in good faith, avoids harming other people's data, and gives us reasonable time to fix it before talking about it publicly. Serious problems (critical, high, or actively exploited) get a public GitHub Security Advisory with a CVE request once fixed, and release notes mark security fixes clearly. `bash update.sh` installs every fix.
 
-## How it is protected (secure by default)
+## What it protects
 
-This project follows CISA's [Secure by Design](https://www.cisa.gov/securebydesign) principles.
+- A **read-only** Sophos Central Partner API key that can see every customer.
+- Customers' security data: case titles, device names, and (stored but never shown) user names, command lines and locations from detections.
+- Sign-in accounts and the audit log.
 
-- **Read-only.** It uses a read-only Sophos API credential and cannot change anything in Sophos Central.
-- **Secrets stay put.** The Sophos secret lives only in `.env` (mode 600, never in Git) and is given only to the container that talks to Sophos. Screens, logs and diagnostics show it only as "set" or "missing".
-- **No default passwords.** Nothing ships with an account, password, key or certificate.
-- **Ordinary-user containers.** Containers run as user 1000, can't gain privileges, and have all Linux capabilities removed.
-- **The API probe** prints only status codes, field names and Sophos category values, never customer names, IDs or secrets.
+## Threat model and trust boundaries
 
-## Planned, with the dashboard
+```
+browsers ──HTTPS──▶ proxy (nginx) ──▶ web (Streamlit) ──reads──▶ data/ (SQLite, users, audit)
+                                                                    ▲
+                     Sophos Central ◀──HTTPS, read-only── collector ┘  (only container with the Sophos secret)
+```
 
-- Every page needs sign-in unless the visitor is on a network listed in `VIEWER_NETWORKS` (empty by default). Admin pages always need sign-in **and** an authenticator-app code.
-- HTTPS only, with security headers, request limits and a tamper-evident audit log of admin changes.
+| Threat | Defence |
+|---|---|
+| Someone on the wrong network views customer incidents | `VIEWER_NETWORKS` is empty by default, so everyone must sign in. The visitor's address comes from nginx's own connection (`X-Forwarded-For` is overwritten, not appended), and the web container is reachable only through nginx. |
+| Stolen or guessed password | bcrypt hashes (12-72 characters), plus an authenticator code (TOTP) on **every** account, each code works once (checked and marked used under a file lock), per-user lockout, a per-address limit on every attempt, constant-time checks for unknown users. |
+| Lost phone | Ten one-time recovery codes, stored salted and slow-hashed (PBKDF2); `add-user.sh --reset-mfa` on the server. Every MFA change is audited. |
+| Malicious text in Sophos data (from an attacker-named file, host or case) | Never rendered as HTML; shown as plain table text. The only CSV export is the page's Download CSV button, which prefixes every cell starting with `= + - @`, tab or CR with an apostrophe (tables' own export buttons are switched off). Terminal tools strip control characters. |
+| SQL injection, path traversal, shell injection | Parameterised queries only; one safe helper for branding files; scripts never build commands from data; `setup.sh` validates every answer and writes `.env` without shell interpretation. |
+| Sophos secret leaks | Only in `.env` (mode 600) and the collector/probe containers; the web container gets it blanked. Shown only as "set" or "missing". Error messages never echo Sophos response bodies. The secret is only sent to `id.sophos.com`, and the token only to `api.central.sophos.com` and `https://api-*.central.sophos.com` hosts. |
+| Quiet admin changes | Hash-chained audit log (`data/audit.log`, mode 600); `bash audit.sh verify` finds an edited or deleted line in the middle. Entries made by the web and collector containers are also printed to their container logs, a second copy outside `data/` (changes made with `add-user.sh` are printed on the admin's screen instead). |
+| Outdated software | Pinned dependencies, Dependabot, base images rebuilt with `--pull` by `bash update.sh`. |
+| Container escape or abuse | Python containers run as uid 10001 with no Linux capabilities. The nginx proxy keeps only CHOWN, SETUID, SETGID, NET_BIND_SERVICE and DAC_OVERRIDE (to bind ports and read the certificate) and serves as its own unprivileged user. Every container has `no-new-privileges`, a read-only root filesystem, and memory and process limits. |
 
-## Known trade-offs
+## Hardening in place
 
-- **Viewing without sign-in.** If you list networks in `VIEWER_NETWORKS`, anyone on those networks can read the cases and detections of every customer you show, without signing in. Keep those ranges as narrow as possible (for example, only the wallboard's address).
-- **Deprecated Sophos API.** The classic Cases and Detections REST APIs are marked deprecated by Sophos. The Sophos calls live in one file (`app/sophos.py`) so they can move to Sophos's newer API.
+- HTTPS only: TLS 1.2 and 1.3, self-signed certificate generated per installation (no shared keys), replaceable with your own CA's. Port 80 only redirects.
+- Headers: HSTS, `nosniff`, `X-Frame-Options SAMEORIGIN`, `Referrer-Policy no-referrer`, a CSP with `frame-ancestors 'self'`, a restrictive Permissions-Policy, COOP. `server_tokens off`; per-address request and connection limits.
+- Streamlit: XSRF protection on, tiny upload limit, file watcher off, usage statistics off, error details limited to the error type.
+- No default accounts, passwords, keys or certificates. Accounts are created only on the server's command line.
+- Sessions end after `SESSION_IDLE_MINUTES` (30) without a click, and immediately when an account is removed. Role changes take effect on the next click. Admin actions are re-checked on the server when they happen, not just hidden.
+- Collect only what's needed: hidden customers aren't pulled; data older than `RETENTION_DAYS` (90) is deleted; sensitive detection details are stored but never displayed.
+- Logging on by default: sign-ins, failures, lockouts, sign-outs, account and MFA changes, customer setting changes and pull requests, kept indefinitely in the audit log. INSTALL.md explains how to review it.
+
+## Known limitations and trade-offs
+
+- **Viewing without sign-in.** Addresses in `VIEWER_NETWORKS` can read the cases and detections of every visible customer. Keep the list as narrow as possible (one wallboard address, not a whole office network).
+- **Deprecated Sophos API.** The classic Cases and Detections REST APIs are marked deprecated by Sophos. All Sophos calls live in `app/sophos.py` so they can be moved to Sophos's newer API.
+- **Self-signed certificate** until you install one from your own CA; browsers warn until then.
+- **Raw Sophos data is stored** (as JSON, in `data/`, owned by uid 10001 with mode 700, so readable only by the dashboard and the server's root/sudo users) so rules can be refined later without re-collecting. Detections include user names and command lines.
+- **Dependencies are pinned by version, not by hash**, and the base images by tag, not digest. Dependabot keeps both current.
+- **The audit chain has no secret key.** It shows edits or deletions in the middle of the file, but not lines cut from the end, or a whole file rewritten by someone who can write to `data/` (root on the server, or an attacker inside the web or collector container). Compare the newest entry with `docker compose logs web collector` if in doubt.
+- **Lockout can be used against you.** Anyone who can reach the sign-in page and knows a user name can lock that name out for `SIGNIN_LOCKOUT_MINUTES` by guessing wrongly. That's the price of stopping password guessing; an administrator can still sign in from the server with `add-user.sh` if needed. Refusals are written to the audit log at most once a minute per name and address (or per address, once an address is over its limit), and container logs are capped at 30 MB each, so this can't fill the disk.
+- **Visitor addresses through Docker.** nginx listens on IPv4. Visitors over IPv6, or connecting from the server itself, reach it through Docker's proxy and appear with a Docker address (172.16.0.0/12). They share one sign-in throttle, and must never be put in `VIEWER_NETWORKS`; the Setup page warns if they are.
+- **Firewall.** Ports that Docker publishes bypass ufw rules on Ubuntu (firewalld on Rocky handles them). Limit who can reach the server with your network firewall, or set `LISTEN_ADDRESS`.
+- **Single sign-on** (Microsoft Entra ID) is planned, not built; local sign-in with MFA is used until then.

@@ -1,21 +1,153 @@
 """Settings, read once from the environment (the .env file).
 
-Every setting has a default. A setting that is filled in but invalid is
-reported by check(), never silently replaced.
+Every setting has a default. A setting that is filled in but invalid keeps
+its default AND is listed by check(), so the Setup check page and the
+collector log can name it. Nothing invalid is ever used silently.
 """
+import ipaddress
 import os
 import re
+from pathlib import Path
+
+PROBLEMS = []          # filled in while reading settings; see check()
 
 
-def _get(name, default=""):
-    return os.environ.get(name, default).strip()
+def _env(name, default=""):
+    return os.environ.get(name, default).strip().strip('"').strip("'")
 
 
-SOPHOS_CLIENT_ID = _get("SOPHOS_CLIENT_ID")
-SOPHOS_CLIENT_SECRET = _get("SOPHOS_CLIENT_SECRET")
-SOPHOS_CREDENTIAL_CREATED = _get("SOPHOS_CREDENTIAL_CREATED")
-PROBE_TENANT_ID = _get("PROBE_TENANT_ID")
+def _int(name, default, low, high):
+    raw = _env(name)
+    if raw == "":
+        return default
+    try:
+        v = int(raw)
+        if low <= v <= high:
+            return v
+    except ValueError:
+        pass
+    PROBLEMS.append(f"{name}={raw} is not a whole number from {low} to {high}; using {default}.")
+    return default
 
+
+def _list(name, default):
+    return [p.strip() for p in _env(name, default).split(",") if p.strip()]
+
+
+# ------------------------------------------------------------------ storage --
+DATA_DIR = Path(_env("DATA_DIR", "/data"))
+DB_PATH = DATA_DIR / "dashboard.db"
+USERS_FILE = DATA_DIR / "users.json"
+AUDIT_FILE = DATA_DIR / "audit.log"
+BRANDING_DIR = Path(_env("BRANDING_DIR", "/branding"))
+
+# --------------------------------------------------------------- Sophos API --
+SOPHOS_CLIENT_ID = _env("SOPHOS_CLIENT_ID")
+SOPHOS_CLIENT_SECRET = _env("SOPHOS_CLIENT_SECRET")
+SOPHOS_CREDENTIAL_CREATED = _env("SOPHOS_CREDENTIAL_CREATED")
+PROBE_TENANT_ID = _env("PROBE_TENANT_ID")
+CREDENTIAL_LIFETIME_MONTHS = 36
+CREDENTIAL_WARN_DAYS = _int("CREDENTIAL_WARN_DAYS", 60, 1, 365)
+
+# ----------------------------------------------------------------- schedule --
+CASES_EVERY_MINUTES = _int("CASES_EVERY_MINUTES", 5, 1, 1440)
+DETECTIONS_EVERY_MINUTES = _int("DETECTIONS_EVERY_MINUTES", 15, 1, 1440)
+TENANTS_EVERY_HOURS = _int("TENANTS_EVERY_HOURS", 24, 1, 168)
+PAUSE_BETWEEN_TENANTS = 0.3          # seconds; being polite to the Sophos API
+
+# ------------------------------------------------------------- what's shown --
+CASES_CLOSED_DAYS = _int("CASES_CLOSED_DAYS", 7, 0, 365)
+DETECTIONS_DAYS = _int("DETECTIONS_DAYS", 1, 1, 30)
+RETENTION_DAYS = _int("RETENTION_DAYS", 90, 7, 3650)
+PAGE_REFRESH_MINUTES = _int("PAGE_REFRESH_MINUTES", 5, 0, 120)   # 0 = never
+# Case statuses that mean "closed". Everything else counts as open.
+CASE_CLOSED_STATUSES = [s.lower() for s in _list("CASE_CLOSED_STATUSES", "resolved,closed")]
+
+SEVERITIES = ["critical", "high", "medium", "low", "informational"]
+DETECTIONS_DEFAULT_SEVERITIES = [s.lower() for s in _list("DETECTIONS_DEFAULT_SEVERITIES", "critical,high")]
+if any(s not in SEVERITIES for s in DETECTIONS_DEFAULT_SEVERITIES):
+    PROBLEMS.append("DETECTIONS_DEFAULT_SEVERITIES may only list: " + ", ".join(SEVERITIES) + "; using critical,high.")
+    DETECTIONS_DEFAULT_SEVERITIES = ["critical", "high"]
+
+
+def _bands(raw):
+    """'low=1-3,medium=4-6,...' -> [(low, high, name), ...]"""
+    out = []
+    for part in raw.split(","):
+        m = re.fullmatch(r"\s*(\w+)\s*=\s*(\d+)\s*-\s*(\d+)\s*", part)
+        if not m or m.group(1).lower() not in SEVERITIES:
+            raise ValueError(part)
+        out.append((int(m.group(2)), int(m.group(3)), m.group(1).lower()))
+    return out
+
+
+_DEFAULT_BANDS = "informational=0-0,low=1-3,medium=4-6,high=7-8,critical=9-10"
+try:
+    DETECTION_SEVERITY_BANDS = _bands(_env("DETECTION_SEVERITY_BANDS", _DEFAULT_BANDS))
+except ValueError:
+    PROBLEMS.append("DETECTION_SEVERITY_BANDS should look like " + _DEFAULT_BANDS + "; using that.")
+    DETECTION_SEVERITY_BANDS = _bands(_DEFAULT_BANDS)
+
+# ------------------------------------------------------------ managed rule --
+# A tenant is Managed when it is billed through MSP Flex (billingType "usage")
+# and has at least one of these product codes. Admins can override per tenant.
+MANAGED_PRODUCT_CODES = [c.upper() for c in _list(
+    "MANAGED_PRODUCT_CODES",
+    "XDR-MSP,SVRXDR-MSP,CIXAMTR-ADV-MSP,SVRCIXAMTR-ADV-MSP,CIXAMTR-STD-MSP,SVRCIXAMTR-STD-MSP,"
+    "MDR-BUNDLE-MSP,SVRMDR-BUNDLE-MSP")]
+LABEL_MANAGED = _env("LABEL_MANAGED", "Managed")
+LABEL_MONITOR = _env("LABEL_MONITOR", "Monitor only")
+
+# ------------------------------------------------------------ who can view --
+VIEWER_NETWORKS = []
+for _n in _list("VIEWER_NETWORKS", ""):
+    try:
+        VIEWER_NETWORKS.append(ipaddress.ip_network(_n, strict=False))
+    except ValueError:
+        PROBLEMS.append(f"VIEWER_NETWORKS entry '{_n}' is not an address or range like 10.0.20.0/24; ignored.")
+
+AUTH_METHOD = _env("AUTH_METHOD", "local").lower()
+if AUTH_METHOD != "local":
+    PROBLEMS.append(f"AUTH_METHOD={AUTH_METHOD} is not available yet; using local.")
+    AUTH_METHOD = "local"
+SESSION_IDLE_MINUTES = _int("SESSION_IDLE_MINUTES", 30, 5, 720)
+SIGNIN_MAX_FAILURES = _int("SIGNIN_MAX_FAILURES", 5, 3, 20)
+SIGNIN_LOCKOUT_MINUTES = _int("SIGNIN_LOCKOUT_MINUTES", 15, 1, 1440)
+SIGNIN_MAX_PER_IP_PER_MINUTE = _int("SIGNIN_MAX_PER_IP_PER_MINUTE", 10, 3, 100)
+
+# ----------------------------------------------------------------- branding --
+BRAND_NAME = _env("BRAND_NAME", "MSP Security Dashboard")
+BRAND_ORG = _env("BRAND_ORG")
+BRAND_TAGLINE = _env("BRAND_TAGLINE")
+BRAND_FOOTER = _env("BRAND_FOOTER")
+BRAND_LOGO = _env("BRAND_LOGO")
+BRAND_ICON = _env("BRAND_ICON", "🛡️")
+THEME = _env("THEME", "auto").lower()
+if THEME not in ("auto", "light", "dark"):
+    PROBLEMS.append(f"THEME={THEME} should be auto, light or dark; using auto.")
+    THEME = "auto"
+BRAND_COLOR = _env("BRAND_COLOR", "#2563eb")
+if not re.fullmatch(r"#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?", BRAND_COLOR):
+    PROBLEMS.append(f"BRAND_COLOR={BRAND_COLOR} is not a colour like #2563eb; using #2563eb.")
+    BRAND_COLOR = "#2563eb"
+TZ = _env("TZ", "UTC") or "UTC"
+
+
+def branding_file(name):
+    """Full path of a readable file in the branding folder, or None. Never raises."""
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        return None
+    try:
+        p = (BRANDING_DIR / name).resolve()
+        p.relative_to(BRANDING_DIR.resolve())
+        if p.is_file() and os.access(p, os.R_OK):
+            return p
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+# -------------------------------------------------------------------- checks --
 PLACEHOLDER = "paste-the-client"
 UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -25,15 +157,26 @@ def credential_state(value):
     return "missing" if not value or value.startswith(PLACEHOLDER) else "set"
 
 
-def check():
-    """List of problems with the settings, in plain words. Empty means all good."""
-    problems = []
-    if credential_state(SOPHOS_CLIENT_ID) == "missing":
-        problems.append("SOPHOS_CLIENT_ID is missing. Paste your read-only API client ID into .env.")
-    if credential_state(SOPHOS_CLIENT_SECRET) == "missing":
-        problems.append("SOPHOS_CLIENT_SECRET is missing. Paste your read-only API client secret into .env.")
+def check(need_secret=True):
+    """Plain-words list of settings problems. Empty means all good.
+
+    The web container never has the Sophos secret, so it calls check(need_secret=False).
+    """
+    problems = list(PROBLEMS)
+    if need_secret:
+        if credential_state(SOPHOS_CLIENT_ID) == "missing":
+            problems.append("SOPHOS_CLIENT_ID is missing. Run  bash setup.sh  and paste your read-only API client ID.")
+        if credential_state(SOPHOS_CLIENT_SECRET) == "missing":
+            problems.append("SOPHOS_CLIENT_SECRET is missing. Run  bash setup.sh  and paste your read-only API client secret.")
     if SOPHOS_CREDENTIAL_CREATED and not re.match(r"^\d{4}-\d{2}-\d{2}$", SOPHOS_CREDENTIAL_CREATED):
         problems.append("SOPHOS_CREDENTIAL_CREATED must look like 2026-12-03.")
     if PROBE_TENANT_ID and not UUID.match(PROBE_TENANT_ID):
         problems.append("PROBE_TENANT_ID must be a tenant ID like 1a2b3c4d-1111-2222-3333-444455556666, or empty.")
+    docker_nets = ipaddress.ip_network("172.16.0.0/12")
+    risky = [str(n) for n in VIEWER_NETWORKS if n.version == 4 and n.overlaps(docker_nets)]
+    if risky:
+        problems.append(f"VIEWER_NETWORKS includes {', '.join(risky)}, which overlaps Docker's own addresses "
+                        "(172.16.0.0/12). Visitors over IPv6, or from the server itself, can appear with a "
+                        "Docker address, so they could view without signing in. Use your office's real "
+                        "network instead.")
     return problems

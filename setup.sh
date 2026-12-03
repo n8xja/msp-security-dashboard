@@ -19,10 +19,10 @@ fi
 
 # --- Folders -----------------------------------------------------------------
 mkdir -p data certs branding
-# The dashboard runs as user number 1000 inside its containers; let it write its data folder.
-# Only that user can read it: it will hold your customers' security data.
-if [ "$(stat -c %u:%a data)" != "1000:700" ]; then
-  sudo chown -R 1000:1000 data
+# The dashboard runs as user number 10001 inside its containers; let it write its data folder.
+# Only that user (and root) can read it: it will hold your customers' security data.
+if [ "$(stat -c %u:%a data)" != "10001:700" ]; then
+  sudo chown -R 10001:10001 data
   sudo chmod 700 data
 fi
 # The certificate's private key: readable by the server's administrator only
@@ -58,6 +58,18 @@ set_value() {
   mv "$tmp" .env
   tmp=""
 }
+
+# Settings added in newer versions: copy any missing lines (with their
+# defaults) from .env.example, without touching the ones you already have.
+added=0
+while IFS= read -r line; do
+  key="${line%%=*}"
+  if [[ "$line" =~ ^[A-Z_]+= ]] && ! grep -qE "^${key}=" .env; then
+    printf '%s\n' "$line" >> .env
+    added=$((added + 1))
+  fi
+done < .env.example
+[ "$added" -gt 0 ] && echo "Added $added new setting(s) to .env with their default values."
 
 echo
 echo "A few questions. Your answers go only into .env on this server."
@@ -114,12 +126,49 @@ while true; do
   echo "   Unknown time zone. Examples: America/New_York, America/Chicago, Europe/London."
 done
 
+# 5. Dashboard name
+old=$(current BRAND_NAME)
+read -r -p "5. Name shown at the top of the dashboard [${old:-MSP Security Dashboard}]: " answer
+answer="${answer:-${old:-MSP Security Dashboard}}"
+answer="${answer//[^A-Za-z0-9 .&()-]/}"
+set_value BRAND_NAME "${answer:0:60}"
+
+# 6. Server name (for the certificate)
+old=$(current SERVER_NAME)
+[ "$old" = "security-dashboard" ] && old=""
+default="${old:-$(hostname -f 2>/dev/null || hostname)}"
+while true; do
+  read -r -p "6. The server's name as people will type it in a browser [$default]: " answer
+  answer="${answer:-$default}"
+  if [[ "$answer" =~ ^[A-Za-z0-9.-]{1,253}$ ]]; then set_value SERVER_NAME "$answer"; break; fi
+  echo "   Letters, numbers, dots and dashes only, for example dashboard.example.local"
+done
+
+# 7. Who may view without signing in
+old=$(current VIEWER_NETWORKS)
+echo "7. Which computers may VIEW the cases and detections pages without signing in?"
+echo "   Type address ranges separated by commas (for example a wallboard: 10.0.20.15,"
+echo "   or a whole network: 10.0.20.0/24). Type  none  so everyone must sign in."
+while true; do
+  read -r -p "   Viewer networks [${old:-none}]: " answer
+  answer="${answer:-${old:-none}}"
+  answer="${answer//[[:space:]]/}"
+  [ "$answer" = "none" ] && answer=""
+  if [ -z "$answer" ] || [[ "$answer" =~ ^[0-9a-fA-F.:/,]{3,500}$ ]]; then set_value VIEWER_NETWORKS "$answer"; break; fi
+  echo "   That doesn't look like addresses. Example: 10.0.20.0/24,10.0.30.15"
+done
+
 echo
 echo "Settings saved in .env (only you can read it)."
 echo
-read -r -p "Run the API probe now? [Y/n] " answer
+read -r -p "Run the API probe first (recommended the first time)? [y/N] " answer
+if [[ "$answer" =~ ^[Yy] ]]; then
+  sudo bash probe-api.sh || true
+  echo
+fi
+read -r -p "Start (or restart) the dashboard now? [Y/n] " answer
 if [[ ! "$answer" =~ ^[Nn] ]]; then
-  sudo bash probe-api.sh
+  bash start.sh
 else
-  echo "When you're ready, run:  sudo bash probe-api.sh"
+  echo "When you're ready, run:  bash start.sh"
 fi

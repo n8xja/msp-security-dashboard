@@ -1,12 +1,14 @@
 #!/bin/bash
-# Gets the newest version from GitHub and rebuilds. Your .env, data and
-# branding are never touched (Git doesn't track them).
-set -e
+# Gets the newest version from GitHub, rebuilds with fresh base images (so
+# security fixes are picked up) and restarts. Your .env, data and branding
+# are never touched. New settings: run  bash setup.sh  afterwards to add them.
+set -eo pipefail
 cd "$(dirname "$0")"
 
 git pull --ff-only
-# Hardened servers (umask 077) can leave new files readable by their owner only
-chmod -R u=rwX,go=rX app
-# Rebuild with fresh base images so security fixes are picked up
-sudo docker compose --profile tools build --pull
+chmod -R u=rwX,go=rX app .streamlit nginx
+[ "$(stat -c %u data 2>/dev/null)" = "10001" ] || sudo chown -R 10001:10001 data   # owner changed from 1000
+sudo docker compose build --pull
+sudo docker compose up -d --remove-orphans
+# The image is shared, so add-user.sh, audit.sh and the probe now use the new code too.
 echo "Updated to: $(git log -1 --oneline)"

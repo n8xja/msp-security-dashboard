@@ -1,58 +1,68 @@
 # MSP Security Dashboard for Sophos Central partners
 
-A self-hosted web console for Sophos Central MSP partners. It reads every customer (tenant) in your partner account through the Sophos Central API, **read-only**, and shows their open **cases** and recent **detections** on two pages, most urgent first. Each customer is marked **Managed** (on MSP Flex XDR or MDR) or **Monitor only**.
+A self-hosted web console for Sophos Central MSP partners. It reads every customer (tenant) in your partner account through the Sophos Central API, **read-only**, and shows their **cases** and recent **detections**, most urgent first. Each customer is marked **Managed** (billed through MSP Flex with XDR or MDR) or **Monitor only** (everyone else, including Term customers).
 
 > **Not affiliated with Sophos.** This is an independent community project. Sophos and Sophos Central are trademarks of Sophos Ltd. Nothing here is supported or endorsed by Sophos.
 
-## Status: in development
-
-| Part | State |
-|---|---|
-| API probe (`probe-api.sh`): checks what your read-only key can reach | **Ready** |
-| Collector: pulls tenants, cases and detections on separate schedules | Next |
-| Pages: Open cases, Detections, Data status | Next |
-| Admin area (sign-in with MFA): hide a customer, override managed or monitor only, pull now | Next |
-| HTTPS proxy, scripts, full install guide | Next |
-
-## Planned pages
+## What it shows
 
 | Page | What you get |
 |---|---|
-| **Open cases** | All open cases plus those closed in the last 7 days, most severe and oldest first, with customer, managed group, severity, status, assignee and age. |
-| **Detections** | The last 24 hours, high and critical shown by default, with filters for medium and low. |
-| **Data status** | When tenants, cases and detections were last pulled, which customers were skipped and why. |
-| **Admin** | Hide or show a customer, override managed or monitor only, pull fresh data now, setup checklist. |
+| **Open cases** | Every open case plus those closed in the last 7 days, managed customers first, then most severe and oldest. Customer, group, severity, status, who handles it (Sophos MDR or your team), assignee, opened, updated, age and case ID. Tiles for open, critical, high and recently closed. Filters by customer, group and severity. |
+| **Detections** | The last 24 hours. Sophos's 0-10 score is named critical, high, medium or low; high and critical are shown by default. Rule, device, attack type and MITRE tactic. User names, command lines and locations stay on the server and are never shown. |
+| **Data status** | When tenants, cases and detections were last pulled, which customers Sophos refused and why. Administrators get **Pull now** buttons. |
+| **Admin: Customers** | Hide a customer from every page (it's no longer pulled at all), or override Managed / Monitor only. Shows both the automatic result and the override. |
+| **Admin: Setup and audit** | Settings checklist, Sophos key age, viewer networks, and the tamper-evident audit log with its integrity check. |
 
-Every page has an **About this page** box explaining what's included and what's left out. Everything company-specific (name, logo, colours, labels) comes from your own `.env` and `branding/` folder, which are never uploaded.
+Every page has an **About this page** box saying what's included and, as important, what's left out. The cases, detections and audit tables have a Download CSV button (every cell guarded against spreadsheet formula injection). Open pages refresh their tables in place every few minutes, which suits a wallboard. Light and dark themes in your brand colour.
+
+## Key rules
+
+- **Managed** = billed through MSP Flex (`billingType` usage) **and** holding one of `MANAGED_PRODUCT_CODES` (XDR and MDR codes by default; EDR alone doesn't count). An administrator can override any customer.
+- **Pulls:** cases every 5 minutes (only cases changed since the last pull), detections every 15 minutes, tenant list every 24 hours. All three can be changed, and administrators can pull now.
+- **Who can look:** everyone must sign in, unless they're on an address listed in `VIEWER_NETWORKS` (for example a wallboard). Admin pages always need sign-in **and** an authenticator code.
+- **Hidden** and inactive customers are never pulled. Customers that refuse partner access are skipped, named on Data status, and tried again next time.
 
 ## Install
 
-**[INSTALL.md](INSTALL.md)** walks through it step by step for people who have never used Linux or Docker. Rocky Linux 9/10 and Ubuntu 22.04/24.04.
-
-You need a Linux server, a **read-only** Sophos Central Partner API credential, and a web browser on the same network. Three scripts do the work:
+**[INSTALL.md](INSTALL.md)** walks through it step by step for people who have never used Linux or Docker (Rocky Linux 9/10, AlmaLinux, Red Hat, Ubuntu 22.04/24.04). In short:
 
 | Script | Does |
 |---|---|
-| `sudo bash install-docker.sh` | Installs Docker from Docker's official source (Rocky, AlmaLinux, Red Hat, Ubuntu) |
-| `bash setup.sh` | Makes the private folders and asks for your Sophos key, key date and time zone; writes them to `.env` |
-| `sudo bash probe-api.sh` | Checks what your read-only key can reach; output is safe to share |
-| `bash update.sh` | Gets the newest version and rebuilds |
+| `sudo bash install-docker.sh` | Installs Docker from Docker's official source |
+| `bash setup.sh` | Asks for your Sophos key, time zone, dashboard name, server name and viewer networks; writes `.env`; starts the dashboard; creates your admin account |
+| `bash start.sh` / `stop.sh` / `status.sh` | Start (or apply settings), stop, show state and recent messages |
+| `bash add-user.sh NAME` | Add a person (password + authenticator app); also `--password`, `--reset-mfa`, `--remove`, `--list` |
+| `bash update.sh` | Get the newest version and rebuild with fresh base images |
+| `bash open-firewall.sh` | Open the ports in firewalld or ufw |
+| `bash audit.sh` / `audit.sh verify` | Show the audit log / check it hasn't been tampered with |
+| `bash show-tenant.sh NAME` | Everything stored about one customer and how the rules read it |
+| `sudo bash probe-api.sh` | Check what your read-only key can reach (safe-to-share output) |
+
+Every setting and the branding options are in **[CUSTOMIZING.md](CUSTOMIZING.md)**. Security design and how to report a problem: **[SECURITY.md](SECURITY.md)**.
+
+## How it works
+
+| Container | Job |
+|---|---|
+| `collector` | Python. The only part holding the Sophos secret, and the only one that calls Sophos (read-only). Stores everything in SQLite (`data/dashboard.db`), keeping `RETENTION_DAYS` (90) of history; open cases are always kept. |
+| `web` | Streamlit dashboard. Reads the database; writes only admin settings and pull requests. Has no Sophos secret. |
+| `proxy` | nginx. HTTPS only (TLS 1.2/1.3), self-signed certificate made on first start and replaceable with your own CA's, security headers, rate limits. Port 80 only redirects. |
+
+Sophos APIs used (read-only): `whoami/v1`, `partner/v1/tenants`, `cases/v1/cases` and `detections/v1/queries/detections` (per tenant, on the tenant's regional host). Sophos marks the classic Cases and Detections REST APIs as deprecated; all Sophos calls live in `app/sophos.py` so they can move to Sophos's newer API.
 
 ## Running the tests
-
-On any computer with Python 3.12:
 
 ```
 pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The tests use made-up data only.
+The tests use made-up data only. They cover every rule (including the customers the rules leave out), the collector's schedules and skips, sign-in with MFA and lockout, the audit chain, and render every page.
 
 ## Your data stays yours
 
-- Your API secret lives only in `.env` on your server, which `.gitignore` keeps out of Git.
-- Collected data (`data/`), certificates (`certs/`) and branding files (`branding/`) are also kept out of Git.
+`.env` (your Sophos secret), `data/` (customer data, accounts, audit log), `certs/` and `branding/` are never uploaded to GitHub.
 
 ## License
 

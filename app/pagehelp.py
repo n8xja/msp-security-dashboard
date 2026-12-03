@@ -1,0 +1,77 @@
+"""Text for the "About this page" boxes, built from the live settings so the
+numbers quoted always match this installation."""
+from . import config
+
+
+def _bands():
+    return ", ".join(f"{name} {lo}-{hi}" if lo != hi else f"{name} {lo}"
+                     for lo, hi, name in config.DETECTION_SEVERITY_BANDS)
+
+
+def managed_rule():
+    return (f"**{config.LABEL_MANAGED}** means the customer is billed through MSP Flex and has an XDR or MDR "
+            f"product (codes: {', '.join(config.MANAGED_PRODUCT_CODES)}). Everyone else is "
+            f"**{config.LABEL_MONITOR}**, including Term customers. An administrator can override this per "
+            "customer; the Admin page shows both the automatic result and the override.")
+
+
+def cases():
+    return f"""
+**Where it comes from:** Sophos Central cases for each customer, pulled every {config.CASES_EVERY_MINUTES} minutes.
+
+**What's included:** every open case, and cases closed in the last {config.CASES_CLOSED_DAYS} days
+(closed means status: {', '.join(config.CASE_CLOSED_STATUSES)}). Most severe first, then oldest first.
+"Handled by" shows whether Sophos MDR (sophos) or your own team (self) works the case.
+
+**What's left out, and why:**
+- Customers an administrator has hidden, and customers that aren't active in your partner account.
+- Customers that refused partner access when last asked (listed on the Data status page).
+- Cases closed more than {config.CASES_CLOSED_DAYS} days ago.
+
+{managed_rule()}
+
+Sophos's case has no web link, so use the case ID to find it in Sophos Central.
+"""
+
+
+def detections():
+    return f"""
+**Where it comes from:** Sophos Central detections for each customer, pulled every
+{config.DETECTIONS_EVERY_MINUTES} minutes, covering the last {config.DETECTIONS_DAYS} day(s).
+
+**Severity:** Sophos scores detections 0 to 10. They are named like this: {_bands()}.
+High and critical are ticked by default; tick the others to see them.
+
+**What's left out, and why:**
+- Customers an administrator has hidden, or that aren't active.
+- Customers without detections access (usually no XDR, EDR or MDR); see Data status.
+- Details such as user names, command lines and locations: they are kept privately on the
+  server but not shown here.
+
+{managed_rule()}
+"""
+
+
+def status():
+    return f"""
+**What this shows:** when the dashboard last pulled each kind of data from Sophos, and anything it skipped.
+
+- Tenant list: every {config.TENANTS_EVERY_HOURS} hours. Cases: every {config.CASES_EVERY_MINUTES} minutes.
+  Detections: every {config.DETECTIONS_EVERY_MINUTES} minutes.
+- A customer is "skipped" when Sophos refuses access (for example partner access switched off, or no XDR).
+  The reason is shown; it is tried again at the next pull.
+- Data older than {config.RETENTION_DAYS} days is removed automatically (open cases are always kept).
+"""
+
+
+def tenants():
+    return f"""
+**What this does:** hide a customer from every page, or override whether it counts as managed.
+
+- **Show:** untick to hide a customer everywhere. Hidden customers are not pulled from Sophos at all.
+- **Override:** *Automatic* follows the rule below; *Managed* or *Monitor only* fixes it.
+
+{managed_rule()}
+
+Every change is written to the audit log with your name and the time.
+"""

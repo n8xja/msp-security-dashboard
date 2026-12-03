@@ -2,9 +2,7 @@
 
 This guide is written for someone who has never used Docker or Linux before. Go slowly, do one step at a time, and copy and paste the commands exactly. Nothing here can harm your Sophos account: the dashboard can only **read** from Sophos, never change anything.
 
-> **This project is still being built.** Today this guide takes you as far as the **API probe** (step 7), a short check of what your Sophos key can see. The dashboard itself comes next, and this guide will grow with it.
-
-**About 30 minutes** the first time, most of it waiting. Almost everything is done by three scripts; you mostly copy, paste and answer questions.
+**About 30 minutes** the first time, most of it waiting. Scripts do almost everything; you mostly copy, paste and answer questions. Have your phone handy for step 8.
 
 ---
 
@@ -22,8 +20,9 @@ It runs in **Docker**, which keeps the website in its own sealed box on the serv
 
    **Not sure which one you have?** After you connect in step 3, type `cat /etc/os-release` and look at the `NAME=` line. The scripts work out which one you have.
 2. **The server's address**, for example `10.0.0.25`. Your network person can tell you.
-3. **A computer on the same network** (Windows or Mac) to do the setup from.
-4. **The project's page on GitHub:** https://github.com/n8xja/msp-security-dashboard
+3. **A computer on the same network** (Windows or Mac) to do the setup from and to view the dashboard.
+4. **A phone** with Microsoft Authenticator or Google Authenticator (free), for signing in.
+5. **The project's page on GitHub:** https://github.com/n8xja/msp-security-dashboard
 
 ---
 
@@ -39,7 +38,7 @@ The dashboard needs its own key to read from Sophos. Don't reuse a key you've sh
 6. Copy both into a Notepad window for now, and **don't save** that Notepad file. Close it without saving once you've finished step 7. **The secret is only shown once.** If you lose it, delete the credential and make a new one.
 7. Write down **today's date**. Sophos keys stop working after 36 months, and the dashboard will remind you before then.
 
-> Keep the secret private. Don't email it, don't paste it into a chat, and never put it on GitHub. In step 7 it goes into a settings file on the server only.
+> Keep the secret private. Don't email it, don't paste it into a chat, and never put it on GitHub. In step 7 you paste it into a script that keeps it in a private settings file on the server.
 
 ---
 
@@ -197,60 +196,154 @@ It works out which Linux you have, adds Docker's official software source, insta
 
 ---
 
-## Step 7: Answer the setup questions, and run the probe
+## Step 7: Answer the setup questions
 
 ```
 bash setup.sh
 ```
 
-It prepares the project's private folders (it may ask for your server password), then asks four questions. Have your Client ID and Client Secret from step 1 ready.
+(No `sudo` in front: the script asks for your server password itself when it needs it.)
+
+It prepares the project's private folders, then asks these questions. Have your Client ID and Client Secret from step 1 ready.
 
 | It asks | What to type |
 |---|---|
 | `1. Sophos API Client ID` | Paste the Client ID (right-click on Windows, **Command+V** on Mac), press Enter. |
-| `2. Sophos API Client Secret` | Paste the Client Secret and press Enter. **Nothing appears while you paste.** That's on purpose, so nobody can read it over your shoulder. |
+| `2. Sophos API Client Secret` | Paste the Client Secret and press Enter. **Nothing appears while you paste.** That's on purpose. |
 | `3. Date you created the API key` | Press Enter if it was today; otherwise type the date like `2026-12-03`. |
 | `4. Time zone` | Press Enter if the suggestion is right; otherwise type yours, like `America/New_York`. |
-| `Run the API probe now? [Y/n]` | Press Enter. |
+| `5. Name shown at the top of the dashboard` | Your dashboard's name, for example `Alpha Secure Dashboard`. |
+| `6. The server's name` | Press Enter to accept, or type the name people will use, like `dashboard.example.local`. |
+| `7. Viewer networks` | The computers that may look at the cases and detections pages **without signing in**, such as a wallboard screen (`10.0.20.15`) or a whole network (`10.0.20.0/24`). Several are separated by commas. Type `none` if everyone should sign in. Keep this as small as you can: anyone at those addresses sees every customer's security cases. |
+| `Run the API probe first?` | `y` the very first time (see below), otherwise press Enter. |
+| `Start (or restart) the dashboard now?` | Press Enter. |
 
-Your answers go only into a settings file called `.env` on the server, which only you can read and which is never uploaded anywhere. To change an answer later (for example a new Sophos key), just run `bash setup.sh` again and press Enter to keep the others.
+Your answers go only into a settings file called `.env` on the server, which only you can read and which is never uploaded anywhere. **To change an answer later** (for example a new Sophos key, or another wallboard), run `bash setup.sh` again and press Enter to keep the others.
 
-### What the probe does
+### The API probe (optional, first time)
 
-The probe asks Sophos what your read-only key can see: your tenant list, and the licences, cases and detections of one customer. It **only prints status codes, field names and categories** (like "severity: high 3"). It never prints customer names, IDs, case titles, device names or your secret: anything that doesn't look like a plain Sophos code word is shown as `<other>`. So the result is safe to share.
+The probe asks Sophos what your read-only key can see and prints **only status codes, field names and categories**. It never prints customer names, IDs, case titles, device names or your secret, so it's safe to share. It ends with a line like `Result.... cases OK, detections OK`. To run it again any time: `sudo bash probe-api.sh`.
 
-The first time, it spends a minute or two building, then prints a report that starts like this:
+---
+
+## Step 8: Create your administrator account
+
+The first time the dashboard starts, it asks for your user name and walks you through this. (To add more people later: `bash add-user.sh theirname`.)
+
+1. **User name:** for example your first name, in lower case, no spaces.
+2. **Administrator?** Type `y` for yourself. Staff who only need to look at the pages get `n`.
+3. **Password:** 12 characters or more. Nothing shows while you type. Type it twice.
+4. **Authenticator app:** every account needs one, so a stolen password alone isn't enough.
+   - On your phone, open **Microsoft Authenticator** or **Google Authenticator** (free in the app store).
+   - Tap **+** (Add account), then **Scan a QR code**, and point the phone at the square pattern on the screen.
+   - Can't scan? Choose "Enter a setup key" and type the key shown under the pattern.
+   - Type the 6-digit code the app now shows, and press Enter.
+5. **Recovery codes:** ten codes appear. **Write them down or print them now** and keep them somewhere safe. Each one works once instead of the app code if your phone is lost. They are not shown again.
+
+| To do this | Run |
+|---|---|
+| Add a person | `bash add-user.sh pat` |
+| Change someone's password | `bash add-user.sh --password pat` |
+| New phone or lost phone | `bash add-user.sh --reset-mfa pat` |
+| Remove a person | `bash add-user.sh --remove pat` |
+| List everyone | `bash add-user.sh --list` |
+
+---
+
+## Step 9: Open the dashboard
+
+At the end, `start.sh` prints the address, for example:
 
 ```
-MSP Security Dashboard: API probe
-1. Sign-in to Sophos.............. OK
-2. Who am I....................... OK (partner)
-3. Tenant list.................... OK, 87 tenants
+Open  https://10.0.0.25  in a web browser
 ```
 
-and ends with a line like:
+Type that into a browser on a computer on your network.
 
-```
-Result............................ cases OK, detections OK
-```
+- **The first time,** the browser warns that the connection "is not private" or the certificate "is not trusted". That's expected: the dashboard made its own certificate. Click **Advanced**, then **Proceed** (or **Accept the risk and continue**). To get rid of the warning for good, see **"Using a certificate from your own CA"** below.
+- **Can't reach it at all from another computer?** The server's firewall is probably blocking it. Run `bash open-firewall.sh` and try again.
+- On a **viewer network** (question 7) you go straight to the Open cases page. Everywhere else, sign in with your user name, password and the 6-digit code from your phone.
+- The first pull of all your customers takes a few minutes. The **Data status** page shows when each pull last finished.
 
-**What to do with it:** copy everything from `MSP Security Dashboard: API probe` down to the `Result` line, and paste it into the project chat. A copy is saved in `probe-output.txt`; to show it again, type `cat probe-output.txt`. To run the probe again at any time: `sudo bash probe-api.sh`.
+**What to check on the real system the first time:**
+1. **Data status:** tenants, cases and detections each show a time under "Last successful pull". The "skipped" list names customers Sophos refused, and why.
+2. **Admin → Customers:** pick three customers you know. Check that the "Automatic" column says Managed for the MDR or XDR Flex ones and Monitor only for Term ones. If one is wrong, set the Override and tell us which product it has.
+3. **Open cases:** compare one customer with Sophos Central. The same open cases should show, with the same severity.
+4. **Detections:** compare one detection's severity word with what Sophos Central shows. If the bands are off, they can be changed (`DETECTION_SEVERITY_BANDS` in CUSTOMIZING.md).
 
-**Want to test one particular customer?** Open the settings with `nano .env`, put their tenant ID on the `PROBE_TENANT_ID=` line, save with **Ctrl + O**, **Enter**, exit with **Ctrl + X**, and run the probe again. Normally the probe picks an active Flex customer you manage.
+---
 
-### If the probe didn't work
+## Everyday use
+
+All commands are run from the project folder: first type `cd ~/msp-security-dashboard`.
+
+| To do this | Run |
+|---|---|
+| Start, or apply changed settings | `bash start.sh` |
+| Stop | `bash stop.sh` |
+| See whether it's running, and the latest messages | `bash status.sh` |
+| Change the Sophos key, time zone, name or viewer networks | `bash setup.sh` |
+| Get the newest version (including security fixes) | `bash update.sh`, then `bash setup.sh` if the update notes mention new settings |
+| See the audit log | `bash audit.sh` |
+| Check nobody has tampered with the audit log | `bash audit.sh verify` |
+| See everything stored about one customer | `bash show-tenant.sh "part of their name"` (confidential output) |
+| Check what the Sophos key can reach | `sudo bash probe-api.sh` |
+
+The dashboard starts by itself after the server reboots.
+
+### What the audit log records
+
+Every sign-in, failed sign-in and lockout, sign-out, account change, hidden or shown customer, managed override, and "Pull now" request, with who, when and from which address. Look for: many "sign-in failed" lines for one user name or from one address (someone guessing passwords), sign-ins at odd hours, or customer changes nobody remembers making. Entries are kept for good; `bash audit.sh verify` says whether any line in the middle was changed or removed. It can't tell if the newest lines were cut off, so entries made by the dashboard are also copied to its container log: `sudo docker compose logs web collector | grep AUDIT` shows the recent ones.
+
+---
+
+## Using a certificate from your own CA
+
+1. Get a certificate and private key for the server's name from your CA, as two files in PEM format (text files starting with `-----BEGIN`).
+2. Copy them into the project's `certs` folder, named exactly `server.crt` (the certificate, with any intermediate certificates after it) and `server.key` (the private key):
+
+   ```
+   sudo cp yourcert.crt ~/msp-security-dashboard/certs/server.crt
+   sudo cp yourkey.key ~/msp-security-dashboard/certs/server.key
+   sudo chmod 600 ~/msp-security-dashboard/certs/server.key
+   ```
+
+3. Run `bash start.sh`. The dashboard uses them from now on.
+
+---
+
+## Opening ports in the server's firewall
+
+`bash open-firewall.sh` opens the dashboard's ports (443 and 80, or whatever `HTTPS_PORT` and `HTTP_PORT` say) in firewalld (Rocky) or ufw (Ubuntu). Port 80 only redirects to the secure address. On Ubuntu, Docker opens its ports past ufw by itself, so ufw can't be used to close the dashboard off; use your network firewall, or `LISTEN_ADDRESS` in `.env`. To close a port you no longer use: `bash open-firewall.sh --close 8443`.
+
+---
+
+## What's backed up, and what isn't
+
+Back up these from the project folder: `.env` (your settings and Sophos secret: keep the backup private), `data/` (users, audit log, the database) and `certs/`. Everything else comes from GitHub. The database can be rebuilt from Sophos at any time (only the history older than Sophos keeps would be lost), but `data/users.json` and `data/audit.log` cannot.
+
+---
+
+## If something goes wrong
 
 | What you see | What it means and what to do |
 |---|---|
 | `Settings problem: SOPHOS_CLIENT_ID is missing` | Run `bash setup.sh` again and paste the ID. |
-| `Sign-in to Sophos failed (HTTP 400 ...)` or `(HTTP 401 ...)` | The ID or secret is wrong, has a space in it, or the credential was deleted. Run `bash setup.sh` again and paste them carefully. If in doubt, make a new credential (step 1). |
+| `Sign-in to Sophos failed (HTTP 400 ...)` or `(HTTP 401 ...)` | The ID or secret is wrong, has a space in it, or the key was deleted. Run `bash setup.sh` again and paste them carefully. If in doubt, make a new key (step 1). |
 | `These credentials belong to a tenant, not a partner` | The key was made inside one customer's Sophos Central, not in Sophos Central **Partner**. Make a new one in Partner (step 1). |
-| `Cases ... FAILED: HTTP 403` | Sophos refused this customer. Usually the customer has turned off partner access, or doesn't have XDR or MDR. The probe tries up to three customers before giving up. Paste the output into the chat either way. |
-| `permission denied while trying to connect to the Docker daemon` | You left out `sudo` at the start. Run `sudo bash probe-api.sh`. |
+| A customer listed as skipped with `HTTP 403` | Sophos refused that customer. Usually they turned off partner access, or have no XDR, EDR or MDR (needed for detections). It's tried again at every pull. |
+| `permission denied while trying to connect to the Docker daemon` | You left out `sudo` in front of a command that needs it, such as `sudo bash probe-api.sh`. |
+| `Please run this without sudo` | Run the same command again without `sudo` in front. |
+| `The settings file (.env) belongs to another user` | Run the `sudo chown` line it prints, then `bash setup.sh` again. |
 | `Network error calling Sophos` | The server can't reach Sophos. Ask your network team to allow `id.sophos.com`, `api.central.sophos.com` and `*.central.sophos.com` on port 443. |
-| `The settings file (.env) doesn't exist yet` | Run `bash setup.sh` first (step 7). |
-| `Docker is not installed yet` | Run `sudo bash install-docker.sh` first (step 6). |
-| While building: `SSL: CERTIFICATE_VERIFY_FAILED` or `self-signed certificate in certificate chain` | Your network inspects encrypted traffic, so the build can't download its Python parts. Ask your network team to let the server reach `pypi.org` and `files.pythonhosted.org` without inspection. |
+| While building: `SSL: CERTIFICATE_VERIFY_FAILED` | Your network inspects encrypted traffic, so the build can't download its parts. Ask your network team to let the server reach `pypi.org`, `files.pythonhosted.org` and `registry-1.docker.io` without inspection. |
+| `Docker is not installed yet` | Run `sudo bash install-docker.sh` (step 6). |
+| The browser says "This site can't be reached" | Check `bash status.sh` shows `proxy` and `web` as running. Then run `bash open-firewall.sh`. |
+| The page shows "Pull overdue" in amber | The collector is stuck or Sophos is refusing it. Run `bash status.sh` and look at the last lines from the collector. |
+| "That user name, password and code did not match" | Check the phone's clock is set automatically (the code depends on it), and use the newest code. Five failures lock the user name for 15 minutes. |
+| Lost phone | On the server: `bash add-user.sh --reset-mfa yourname`, or sign in with one of your recovery codes instead of the app code. |
+| `Too many failed sign-ins` | Wait the time shown. If it wasn't you, check `bash audit.sh`. |
+| `That code has already been used` | Each authenticator code works once. Wait for the app to show the next code (up to 30 seconds) and sign in again. |
 
 ---
 
@@ -327,7 +420,7 @@ sudo firewall-cmd --reload
 
 Both should answer `success`.
 
-> These two lines open the standard web ports (443 and 80). The dashboard will use them once it is built.
+> These two lines open the standard web ports (443 and 80). The dashboard uses them.
 
 > **About SELinux:** Rocky has an extra security layer called SELinux that is switched on. Leave it on. The project is built to work with it.
 

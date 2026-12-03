@@ -1,0 +1,99 @@
+"""The rules, in one place: who counts as Managed, severity names, open or closed.
+
+Pure functions with no database or Sophos calls, so they are easy to test.
+"""
+import datetime as dt
+import re
+
+from . import config
+
+
+def norm(text):
+    """Collapse runs of whitespace, so names compare the same however Sophos spaced them."""
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def tenant_name(t):
+    """The name to show: Sophos's 'show as' name if set, else the account name."""
+    return norm(t.get("show_as") or t.get("showAs") or t.get("name")) or "(no name)"
+
+
+def product_codes(tenant):
+    return sorted({str(p.get("code", "")).upper().strip() for p in (tenant.get("products") or [])
+                   if isinstance(p, dict) and p.get("code")})
+
+
+def auto_managed(tenant):
+    """Managed when billed through MSP Flex (usage) and holding an XDR or MDR product."""
+    if str(tenant.get("billingType", "")).lower() != "usage":
+        return False
+    return any(c in config.MANAGED_PRODUCT_CODES for c in product_codes(tenant))
+
+
+def is_managed(auto, override):
+    """The admin override wins; 'auto' follows the rule."""
+    if override == "managed":
+        return True
+    if override == "monitor":
+        return False
+    return bool(auto)
+
+
+def managed_label(managed):
+    return config.LABEL_MANAGED if managed else config.LABEL_MONITOR
+
+
+def detection_severity(value):
+    """Sophos's detection score (0-10) as a word, using DETECTION_SEVERITY_BANDS."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return "informational"
+    for low, high, name in config.DETECTION_SEVERITY_BANDS:
+        if low <= n <= high:
+            return name
+    return "critical" if n > 10 else "informational"
+
+
+def case_severity(value):
+    v = str(value or "").lower()
+    return v if v in config.SEVERITIES else "informational"
+
+
+SEVERITY_RANK = {s: i for i, s in enumerate(config.SEVERITIES)}   # critical = 0 (most urgent)
+
+
+def case_is_open(status):
+    return str(status or "").lower() not in config.CASE_CLOSED_STATUSES
+
+
+def parse_time(text):
+    """Sophos ISO time -> aware datetime (UTC), or None."""
+    if not text:
+        return None
+    try:
+        return dt.datetime.fromisoformat(str(text).replace("Z", "+00:00")).astimezone(dt.timezone.utc)
+    except ValueError:
+        return None
+
+
+def case_visible(case, now=None):
+    """Open cases always; closed ones only if closed within CASES_CLOSED_DAYS."""
+    if case_is_open(case.get("status")):
+        return True
+    now = now or dt.datetime.now(dt.timezone.utc)
+    closed = parse_time(case.get("resolved_at")) or parse_time(case.get("updated_at"))
+    return bool(closed and (now - closed) <= dt.timedelta(days=config.CASES_CLOSED_DAYS))
+
+
+def age_text(start, now=None):
+    t = parse_time(start)
+    if not t:
+        return ""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    secs = max(0, int((now - t).total_seconds()))
+    if secs < 3600:
+        return f"{secs // 60} min"
+    if secs < 86400:
+        return f"{secs // 3600} h"
+    return f"{secs // 86400} d"

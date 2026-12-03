@@ -1,0 +1,172 @@
+"""Builds the tables the pages show, from the database. No Streamlit here, so
+it can be tested with made-up data."""
+import datetime as dt
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from . import config, db, rules
+
+UTC = dt.timezone.utc
+
+
+def local(text, fmt="%Y-%m-%d %H:%M"):
+    """Sophos UTC time -> text in the dashboard's time zone (TZ)."""
+    t = rules.parse_time(text)
+    if not t:
+        return ""
+    try:
+        return t.astimezone(ZoneInfo(config.TZ)).strftime(fmt)
+    except Exception:
+        return t.strftime(fmt) + " UTC"
+
+
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def safe_csv(df):
+    """CSV that spreadsheet programs won't run as formulas (CSV injection guard).
+    Every cell is checked, whatever its column type: pandas 3 keeps text in its own
+    string type, not 'object', so a check by column type would miss it."""
+    def fix(v):
+        return "'" + v if isinstance(v, str) and v.startswith(FORMULA_START) else v
+    return df.astype(object).map(fix).to_csv(index=False)
+
+
+def tenant_table(con):
+    """Every known tenant with its automatic and effective Managed status and admin switches."""
+    rows = []
+    for r in con.execute("SELECT t.*, s.hidden, s.managed_override, s.changed_by, s.changed_at "
+                         "FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id"):
+        r = dict(r)
+        override = r.get("managed_override") or "auto"
+        rows.append({
+            "tenant_id": r["id"], "Customer": rules.tenant_name(r),
+            "Billing": {"usage": "Flex", "term": "Term", "trial": "Trial"}.get(r["billing_type"], r["billing_type"]),
+            "Status": r["status"], "Automatic": rules.managed_label(r["auto_managed"]),
+            "Override": override, "managed": rules.is_managed(r["auto_managed"], override),
+            "Show": not bool(r.get("hidden")),
+            "Changed by": r.get("changed_by") or "", "Changed": local(r.get("changed_at")),
+        })
+    df = pd.DataFrame(rows, columns=["tenant_id", "Customer", "Billing", "Status", "Automatic", "Override",
+                                     "managed", "Show", "Changed by", "Changed"]).astype({"managed": bool, "Show": bool})
+    return df.sort_values("Customer", key=lambda s: s.str.lower()).reset_index(drop=True)
+
+
+def _visible_tenants(con):
+    t = tenant_table(con)
+    return t[(t["Show"]) & (t["Status"] == "active")].set_index("tenant_id")
+
+
+def left_off(con):
+    t = tenant_table(con)
+    return {"hidden": int((~t["Show"]).sum()), "inactive": int((t["Status"] != "active").sum())}
+
+
+def cases(con, now=None):
+    now = now or dt.datetime.now(UTC)
+    tenants = _visible_tenants(con)
+    rows = []
+    for r in con.execute("SELECT * FROM cases"):
+        r = dict(r)
+        if r["tenant_id"] not in tenants.index or not rules.case_visible(r, now):
+            continue
+        t = tenants.loc[r["tenant_id"]]
+        is_open = rules.case_is_open(r["status"])
+        rows.append({
+            "Customer": t["Customer"], "Group": rules.managed_label(t["managed"]),
+            "Severity": rules.case_severity(r["severity"]), "Case": r["name"], "Status": r["status"],
+            "Open": is_open, "Handled by": r["managed_by"], "Assignee": r["assignee"] or "",
+            "Escalated": "Yes" if r["escalated"] else "", "Detections": r["detection_count"],
+            "Opened": local(r["created_at"]), "Updated": local(r["updated_at"]),
+            "Age": rules.age_text(r["created_at"], now) if is_open else "",
+            "Case ID": r["id"],
+            "_managed": bool(t["managed"]), "_sev": rules.SEVERITY_RANK[rules.case_severity(r["severity"])],
+            "_created": r["created_at"] or "",
+        })
+    cols = ["Customer", "Group", "Severity", "Case", "Status", "Open", "Handled by", "Assignee", "Escalated",
+            "Detections", "Opened", "Updated", "Age", "Case ID", "_managed", "_sev", "_created"]
+    df = pd.DataFrame(rows, columns=cols).astype({"Open": bool, "_managed": bool, "_sev": int})
+    # Managed first, then open before closed, most severe, oldest first
+    return df.sort_values(["_managed", "Open", "_sev", "_created"],
+                          ascending=[False, False, True, True]).reset_index(drop=True)
+
+
+def detections(con, now=None):
+    now = now or dt.datetime.now(UTC)
+    since = (now - dt.timedelta(days=config.DETECTIONS_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    tenants = _visible_tenants(con)
+    rows = []
+    for r in con.execute("SELECT tenant_id, id, time, severity, type, rule, attack_type, device, device_type, "
+                         "tactics FROM detections WHERE time >= ?", (since,)):
+        r = dict(r)
+        if r["tenant_id"] not in tenants.index:
+            continue
+        t = tenants.loc[r["tenant_id"]]
+        sev = rules.detection_severity(r["severity"])
+        rows.append({
+            "Customer": t["Customer"], "Group": rules.managed_label(t["managed"]),
+            "Time": local(r["time"]), "Severity": sev, "Score": r["severity"], "Rule": r["rule"],
+            "Type": r["type"], "Attack": r["attack_type"], "Device": r["device"], "Device type": r["device_type"],
+            "MITRE tactic": r["tactics"],
+            "_managed": bool(t["managed"]), "_sev": rules.SEVERITY_RANK[sev], "_time": r["time"] or "",
+        })
+    cols = ["Customer", "Group", "Time", "Severity", "Score", "Rule", "Type", "Attack", "Device", "Device type",
+            "MITRE tactic", "_managed", "_sev", "_time"]
+    df = pd.DataFrame(rows, columns=cols).astype({"_managed": bool, "_sev": int})
+    return df.sort_values(["_managed", "_sev", "_time"], ascending=[False, True, False]).reset_index(drop=True)
+
+
+def pull_status(con, now=None):
+    """Per kind: last successful pull, whether it's overdue, running, next due."""
+    now = now or dt.datetime.now(UTC)
+    every = {"tenants": dt.timedelta(hours=config.TENANTS_EVERY_HOURS),
+             "cases": dt.timedelta(minutes=config.CASES_EVERY_MINUTES),
+             "detections": dt.timedelta(minutes=config.DETECTIONS_EVERY_MINUTES)}
+    out = {}
+    pulls = db.last_pulls(con)
+    pending = db.pending_requests(con)
+    for kind in db.KINDS:
+        p = pulls[kind]
+        ok_t = rules.parse_time((p["last_ok"] or {}).get("finished"))
+        last_start = rules.parse_time((p["last"] or {}).get("started"))
+        out[kind] = {
+            "last_ok": local((p["last_ok"] or {}).get("finished")) if ok_t else "never",
+            "last_ok_short": local((p["last_ok"] or {}).get("finished"), "%H:%M") if ok_t else "never",
+            "overdue": ok_t is None or (now - ok_t) > 2 * every[kind] + dt.timedelta(minutes=5),
+            "running": p["running"] is not None,
+            "requested": kind in pending,
+            "next": local(db.now() if last_start is None else
+                          (last_start + every[kind]).strftime("%Y-%m-%dT%H:%M:%SZ")),
+            "last_message": (p["last"] or {}).get("message") or "",
+            "last_failed": bool(p["last"] and p["last"].get("finished") and not p["last"].get("ok")),
+        }
+    return out
+
+
+def skipped_tenants(con):
+    rows = []
+    for r in con.execute("SELECT p.*, t.name, t.show_as FROM tenant_pull p JOIN tenants t ON t.id = p.tenant_id "
+                         "LEFT JOIN tenant_settings s ON s.tenant_id = t.id "
+                         "WHERE p.last_status != 'ok' AND t.status='active' AND COALESCE(s.hidden,0)=0"):
+        r = dict(r)
+        rows.append({"Customer": rules.tenant_name(r), "What": r["kind"], "Why": r["last_status"],
+                     "Last tried": local(r["last_try"]), "Last success": local(r["last_ok"]) or "never"})
+    return pd.DataFrame(rows, columns=["Customer", "What", "Why", "Last tried", "Last success"])
+
+
+def credential_age(created_text, today=None):
+    """(days_left, message) for the Sophos key, or (None, message) if the date isn't set."""
+    if not created_text:
+        return None, "Not recorded. Run  bash setup.sh  to add the date the API key was made."
+    try:
+        created = dt.date.fromisoformat(created_text)
+    except ValueError:
+        return None, "The date in SOPHOS_CREDENTIAL_CREATED isn't valid."
+    y, m = divmod(created.month - 1 + config.CREDENTIAL_LIFETIME_MONTHS, 12)
+    try:
+        expires = created.replace(year=created.year + y, month=m + 1)
+    except ValueError:
+        expires = created.replace(year=created.year + y, month=m + 1, day=28)
+    left = (expires - (today or dt.date.today())).days
+    return left, f"Made {created}, stops working about {expires} ({left} days from now)."

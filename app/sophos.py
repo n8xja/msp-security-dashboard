@@ -11,6 +11,7 @@ Behaviour, per the house standards:
 - Error messages carry the HTTP status and Sophos's error code only, never
   the response body, so no customer data ends up in logs.
 """
+import logging
 import re
 import time
 
@@ -24,7 +25,28 @@ ATTEMPTS = 8
 TIMEOUT = (10, 60)          # seconds to connect, seconds to wait for an answer
 SAFE_WORD = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 # Tenant hosts come from Sophos's tenant list; only ever send our token to a real Sophos host.
-SOPHOS_HOST = re.compile(r"^https://api-[a-z0-9]+\.central\.sophos\.com$")
+SOPHOS_HOST = re.compile(r"https://api-[a-z0-9]+\.central\.sophos\.com")      # used with fullmatch
+RUN_ID = re.compile(r"[0-9a-fA-F-]{8,64}")                                       # a query ID (UUID)
+MAX_PAGES = {"tenants": 100, "cases": 200, "detections": 100}
+log = logging.getLogger("collector")
+
+
+def _total(d):
+    """pages.total from a response, or 1 if it is missing or not a whole number."""
+    t = (d.get("pages") or {}).get("total") if isinstance(d.get("pages"), dict) else None
+    return t if isinstance(t, int) and not isinstance(t, bool) and t > 0 else 1
+
+
+def _items(d):
+    items = d.get("items")
+    return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+def _capped(kind, total, who=""):
+    cap = MAX_PAGES[kind]
+    if total > cap:
+        log.warning("%s: Sophos reported %s pages%s; only the first %s are read", kind, total, who, cap)
+    return min(total, cap)
 
 
 class SophosError(Exception):
@@ -51,7 +73,7 @@ def _error_code(r):
 
 
 def check_host(api_host):
-    if not isinstance(api_host, str) or not SOPHOS_HOST.match(api_host.rstrip("/")):
+    if not isinstance(api_host, str) or not SOPHOS_HOST.fullmatch(api_host.rstrip("/")):
         raise SophosError("The tenant's API host isn't a Sophos address; skipped for safety")
     return api_host.rstrip("/")
 
@@ -165,8 +187,9 @@ class Sophos:
         while True:
             d = self.call("GET", f"{GLOBAL}/partner/v1/tenants", self._partner(),
                           {"pageTotal": "true", "pageSize": 100, "page": page})
-            out += d.get("items", [])
-            if page >= ((d.get("pages") or {}).get("total") or 1):
+            items = _items(d)
+            out += items
+            if not items or page >= _capped("tenants", _total(d)):
                 return out
             page += 1
 
@@ -193,7 +216,7 @@ class Sophos:
         base = f"{check_host(api_host)}/detections/v1/queries/detections"
         run = self.call("POST", base, self._tenant(tenant_id), json=body)
         run_id = run.get("id")
-        if not run_id:
+        if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
             raise SophosError("Sophos didn't return a query ID for the detections search")
         waited = 0
         while run.get("status") != "finished":
@@ -207,3 +230,38 @@ class Sophos:
         results = self.call("GET", f"{base}/{run_id}/results", self._tenant(tenant_id),
                             {"page": 1, "pageSize": 100})
         return run, results
+
+    # ---- full reads used by the collector ----------------------------------------
+    def cases(self, tenant_id, api_host, updated_after=None, page_size=50):
+        """Every case for a tenant, or only those updated after a time (ISO, UTC).
+
+        Sophos refuses page sizes over 50 here (checked with the probe).
+        """
+        out, page = [], 1
+        while True:
+            params = {"page": page, "pageSize": page_size, "pageTotal": "true"}
+            if updated_after:
+                params["updatedAfter"] = updated_after
+            d = self.cases_page(tenant_id, api_host, params)
+            items = _items(d)
+            out += items
+            if not items or page >= _capped("cases", _total(d), f" for tenant {tenant_id}"):
+                return out
+            page += 1
+
+    def detections(self, tenant_id, api_host, since, until):
+        """Every detection between two times (ISO, UTC), reading all result pages."""
+        body = {"from": since, "to": until}
+        run, first = self.detections_query(tenant_id, api_host, body)
+        out = _items(first)
+        last = _capped("detections", _total(first), f" for tenant {tenant_id}")
+        base = f"{check_host(api_host)}/detections/v1/queries/detections/{run['id']}/results"
+        page = 2
+        while page <= last:
+            d = self.call("GET", base, self._tenant(tenant_id), {"page": page, "pageSize": 100})
+            items = _items(d)
+            if not items:
+                break
+            out += items
+            page += 1
+        return out

@@ -1,0 +1,24 @@
+[server]
+address = "0.0.0.0"
+port = 8501
+headless = true
+enableCORS = true
+enableXsrfProtection = true
+fileWatcherType = "none"
+# The dashboard has no file uploads; keep the limit tiny
+maxUploadSize = 1
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# "viewer" shows the page menu (light/dark switch, print) but hides developer tools
+toolbarMode = "viewer"
+# Tables' own download/copy buttons are off: the only CSV export is the page's
+# "Download CSV" button, which guards against spreadsheet formulas.
+disableDataExport = true
+# Secure by default: viewers see only the kind of error, never a traceback.
+# Full details still go to the web log (bash status.sh).
+showErrorDetails = "type"
+
+# Light or dark is chosen by THEME in .env (see app/web.py).

@@ -1,0 +1,131 @@
+# Customizing the MSP Security Dashboard
+
+Everything company-specific lives in two places on your server, and neither is ever uploaded to GitHub:
+
+- **`.env`**, the settings file. `bash setup.sh` fills in the important lines by asking questions. For the rest: `nano .env`, change the line, save (**Ctrl + O**, **Enter**), exit (**Ctrl + X**), then `bash start.sh`.
+- **`branding/`**, a folder for your logo and icon files.
+
+Any setting you leave out uses its default. A setting that is filled in but not valid is **not** silently ignored: it is listed on the **Admin: Setup and audit** page and in the collector's log (`bash status.sh`), and the default is used until you fix it.
+
+After an update, run `bash setup.sh`: it adds any new settings to your `.env` with their defaults, without changing the ones you have.
+
+## Sophos API credential
+
+| Setting | Default | What it does |
+|---|---|---|
+
+## Create it in Sophos Central Partner with a read-only role
+
+| Setting | Default | What it does |
+|---|---|---|
+| `SOPHOS_CLIENT_ID` | `paste-the-client-id-here` | Your read-only Sophos Central Partner API client ID. Asked by setup.sh. |
+| `SOPHOS_CLIENT_SECRET` | `paste-the-client-secret-here` | Its secret. Only the collector and the probe receive it; screens show it only as set or missing. Asked by setup.sh. |
+| `SOPHOS_CREDENTIAL_CREATED` | (empty) | The date the key was made (YYYY-MM-DD). Sophos keys last 36 months; the Setup page warns you before then. |
+| `CREDENTIAL_WARN_DAYS` | `60` | How many days before the key expires the warning starts. |
+
+## Web address and who can see it
+
+| Setting | Default | What it does |
+|---|---|---|
+
+## The server's name as people type it, e.g. dashboard.example.local.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `SERVER_NAME` | `security-dashboard` | The server's name as people type it; used in the self-signed certificate. |
+| `HTTPS_PORT` | `443` | The secure web port. |
+| `HTTP_PORT` | `80` | The plain web port; it only redirects to HTTPS. |
+| `LISTEN_ADDRESS` | (empty) | Optional: listen on only this one of the server's addresses. |
+| `VIEWER_NETWORKS` | (empty) | Addresses or ranges (comma separated) that may view the dashboard pages without signing in, e.g. a wallboard. Empty means everyone signs in. Admin pages always need sign-in and an authenticator code. Never list Docker's own 172.16.0.0/12 addresses. |
+
+## How often data is pulled from Sophos
+
+| Setting | Default | What it does |
+|---|---|---|
+| `CASES_EVERY_MINUTES` | `5` | How often cases are pulled. Only cases changed since the last pull are fetched. |
+| `DETECTIONS_EVERY_MINUTES` | `15` | How often detections are pulled. |
+| `TENANTS_EVERY_HOURS` | `24` | How often the customer list and product codes are pulled. |
+| `PAGE_REFRESH_MINUTES` | `5` | How often open pages refresh their tables in place (no browser reload). 0 turns it off. |
+
+## What the pages show
+
+| Setting | Default | What it does |
+|---|---|---|
+
+## Closed cases stay on the Open cases page for this many days
+
+| Setting | Default | What it does |
+|---|---|---|
+| `CASES_CLOSED_DAYS` | `7` | How many days closed cases stay on the Open cases page (when 'Show closed' is ticked). |
+| `CASE_CLOSED_STATUSES` | `resolved,closed` | Sophos case statuses that count as closed; all others count as open. |
+| `DETECTIONS_DAYS` | `1` | How many days of detections are pulled and shown. |
+| `DETECTIONS_DEFAULT_SEVERITIES` | `critical,high` | Severities ticked when the Detections page opens. Any of critical, high, medium, low, informational. |
+| `DETECTION_SEVERITY_BANDS` | `informational=0-0,low=1-3,medium=4-6,high=7-8,critical=9-10` | How Sophos's 0-10 detection score is named. Check against Sophos Central and adjust if needed. |
+| `RETENTION_DAYS` | `90` | Cases and detections older than this are deleted. Open cases are always kept. |
+
+## Managed or monitor only
+
+| Setting | Default | What it does |
+|---|---|---|
+
+## A Flex
+
+| Setting | Default | What it does |
+|---|---|---|
+| `MANAGED_PRODUCT_CODES` | `XDR-MSP,SVRXDR-MSP,CIXAMTR-ADV-MSP,SVRCIXAMTR-ADV-MSP,CIXAMTR-STD-MSP,SVRCIXAMTR-STD-MSP,MDR-BUNDLE-MSP,SVRMDR-BUNDLE-MSP` | A customer billed through MSP Flex with any of these product codes counts as Managed. Find codes with `bash show-tenant.sh NAME`. |
+| `LABEL_MANAGED` | `Managed` | The word shown for managed customers. |
+| `LABEL_MONITOR` | `Monitor only` | The word shown for everyone else. |
+
+## Sign-in
+
+| Setting | Default | What it does |
+|---|---|---|
+| `AUTH_METHOD` | `local` | How people sign in. Only `local` (password plus authenticator app) exists today; the code is ready for single sign-on such as Microsoft Entra ID later. |
+| `SESSION_IDLE_MINUTES` | `30` | Signed-in people are signed out after this long without a click. |
+| `SIGNIN_MAX_FAILURES` | `5` | Wrong sign-ins before a user name is locked. |
+| `SIGNIN_LOCKOUT_MINUTES` | `15` | How long the lock lasts. |
+| `SIGNIN_MAX_PER_IP_PER_MINUTE` | `10` | Sign-in attempts (successful or not) allowed from one address per minute. Raise it if many staff sign in from behind one shared office address. |
+
+## Look and feel
+
+| Setting | Default | What it does |
+|---|---|---|
+| `BRAND_NAME` | `MSP Security Dashboard` | The dashboard's name (browser tab, sign-in page, authenticator app entry). Asked by setup.sh. |
+| `BRAND_ORG` | (empty) | Your company name, shown at the top of the menu. |
+| `BRAND_TAGLINE` | (empty) | A short line under the name on the sign-in page. |
+| `BRAND_FOOTER` | (empty) | A line at the bottom of every page, e.g. who to call. |
+| `BRAND_LOGO` | (empty) | A file name in the branding folder (PNG, JPG or SVG), shown at the top of the menu. |
+| `BRAND_ICON` | `🛡️` | An emoji, or a file name in the branding folder, for the browser tab. |
+| `BRAND_COLOR` | `#2563eb` | Accent colour, like #2563eb, used in both light and dark themes. |
+| `THEME` | `auto` | auto (follow each viewer's device), light or dark. Each person can switch in the ⋮ menu. |
+
+## Time
+
+| Setting | Default | What it does |
+|---|---|---|
+| `TZ` | `UTC` | Time zone for times on screen, like America/New_York. Asked by setup.sh. |
+
+## API probe
+
+| Setting | Default | What it does |
+|---|---|---|
+
+## Leave empty and the probe picks an active Flex tenant. Or paste a tenant ID.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `PROBE_TENANT_ID` | (empty) | Optional: the tenant the API probe tests. Empty picks an active Flex customer. |
+
+## Branding files
+
+Put your logo and icon in the `branding` folder inside the project folder, for example with WinSCP or:
+
+```
+cp ~/alpha-logo.png ~/msp-security-dashboard/branding/
+```
+
+Then set `BRAND_LOGO=alpha-logo.png` in `.env` and run `bash start.sh`. Only plain file names are accepted (no folders), and a missing or unreadable file is simply skipped.
+
+## Planned settings (not active yet)
+
+When single sign-on with Microsoft Entra ID is added, it will use `AUTH_METHOD=entra` (or `both`), `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, a client secret, and a redirect address of `https://SERVER_NAME[:HTTPS_PORT]/oauth2callback`. Accounts already have stable internal IDs, so everyone keeps their roles and history. Local administrators stay available as a "break-glass" sign-in.

@@ -67,13 +67,13 @@ class FakeSession:
         if url.endswith("/detections/v1/queries/detections"):
             if self.detections_status not in (200, 201):
                 return FakeResponse(self.detections_status, {"error": "forbidden"})
-            return FakeResponse(201, {"id": "run-1", "status": "pending", "result": "notAvailable"})
-        if url.endswith("/detections/v1/queries/detections/run-1"):
+            return FakeResponse(201, {"id": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0", "status": "pending", "result": "notAvailable"})
+        if url.endswith("/detections/v1/queries/detections/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"):
             if self.polls_left > 0:
                 self.polls_left -= 1
-                return FakeResponse(200, {"id": "run-1", "status": "pending", "result": "notAvailable"})
-            return FakeResponse(200, {"id": "run-1", "status": "finished", "result": "succeeded"})
-        if url.endswith("/run-1/results"):
+                return FakeResponse(200, {"id": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0", "status": "pending", "result": "notAvailable"})
+            return FakeResponse(200, {"id": "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0", "status": "finished", "result": "succeeded"})
+        if url.endswith("/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0/results"):
             return FakeResponse(200, {"items": [
                 {"id": "det-1", "severity": 8, "type": "Process", "device": {"entity": HOST},
                  "detectionLicenses": ["XDR"]}], "pages": {"current": 1}})
@@ -131,7 +131,7 @@ def test_detections_query_waits_then_reads_results():
     s = FakeSession(polls_before_finish=2)
     run, results = make_api(s).detections_query(TENANT_A, "https://api-us01.central.sophos.com", {})
     assert run["status"] == "finished" and len(results["items"]) == 1
-    polls = [c for c in s.calls if c[1].endswith("/run-1")]
+    polls = [c for c in s.calls if c[1].endswith("/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0")]
     assert len(polls) == 3
 
 
@@ -174,7 +174,7 @@ def test_settings_check(monkeypatch):
 
 def test_shape_hides_data_like_keys_and_raw_data():
     record = [{"severity": "high",
-               "loggedOnUsers": {"jsmith@acme.com": 1, "WKS-RECEPTION-01": 2},
+               "loggedOnUsers": {"user@example.com": 1, "WKS-RECEPTION-01": 2},
                "byIp": {"10.0.0.5": 1},
                "rawData": {"commandLine": "C:/Users/jsmith/AcmePayroll.exe"},
                "process": {"type": "C:/Users/jsmith/AcmePayroll.exe"}}]
