@@ -1,0 +1,2 @@
+# Pinned versions. Dependabot (.github/dependabot.yml) proposes updates.
+requests==2.34.2

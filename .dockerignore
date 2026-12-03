@@ -1,0 +1,10 @@
+# Never send private files to the Docker build
+.env*
+data
+certs
+branding
+probe-output.txt
+.git
+tests
+__pycache__
+.pytest_cache
