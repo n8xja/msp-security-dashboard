@@ -1,32 +1,125 @@
 #!/bin/bash
-# One-time preparation. Safe to run again.
-set -e
+# One-time preparation, and the place to change your Sophos key later.
+# Asks you a few questions and writes the answers into the settings file (.env).
+# Safe to run again: press Enter to keep any answer you gave before.
+#
+#   bash setup.sh
+set -eo pipefail
 cd "$(dirname "$0")"
 
-if ! command -v docker >/dev/null 2>&1; then
-  echo "Docker is not installed yet. Please do the 'Install Docker and Git' step in INSTALL.md first."
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Please run this without sudo:  bash setup.sh   (it asks for sudo itself where needed)"
   exit 1
 fi
 
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Docker is not installed yet. Run this first:  sudo bash install-docker.sh"
+  exit 1
+fi
+
+# --- Folders -----------------------------------------------------------------
 mkdir -p data certs branding
 # The dashboard runs as user number 1000 inside its containers; let it write its data folder.
-# Only that user can read it: it holds your customers' security data.
-sudo chown -R 1000:1000 data
-sudo chmod 700 data
+# Only that user can read it: it will hold your customers' security data.
+if [ "$(stat -c %u:%a data)" != "1000:700" ]; then
+  sudo chown -R 1000:1000 data
+  sudo chmod 700 data
+fi
 # The certificate's private key: readable by the server's administrator only
-sudo chmod 700 certs
+chmod 700 certs 2>/dev/null || sudo chmod 700 certs
 
+# --- Settings file -------------------------------------------------------------
+umask 077
 if [ ! -f .env ]; then
   install -m 600 .env.example .env
   echo "Created the settings file (.env)."
 fi
+if [ ! -O .env ]; then
+  echo "The settings file (.env) belongs to another user (perhaps setup.sh was run with sudo once)."
+  echo "Fix it with:  sudo chown $USER .env   then run  bash setup.sh  again."
+  exit 1
+fi
 chmod 600 .env
 
-if grep -q "paste-the-client" .env; then
+# Read a setting's current value from .env
+current() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true; }
+
+# Write a setting into .env without the shell ever interpreting the value
+tmp=""
+trap 'rm -f "$tmp"' EXIT   # never leave a temporary copy of the settings behind
+set_value() {
+  tmp=$(mktemp .env.XXXXXX)
+  KEY="$1" VALUE="$2" awk '
+    BEGIN { k = ENVIRON["KEY"]; v = ENVIRON["VALUE"]; done = 0 }
+    index($0, k "=") == 1 { print k "=" v; done = 1; next }
+    { print }
+    END { if (!done) print k "=" v }' .env > "$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" .env
+  tmp=""
+}
+
+echo
+echo "A few questions. Your answers go only into .env on this server."
+echo "Press Enter to keep the value shown in [brackets]."
+echo
+
+# 1. Client ID
+old=$(current SOPHOS_CLIENT_ID)
+[[ "$old" == paste-the-client* ]] && old=""
+while true; do
+  read -r -p "1. Sophos API Client ID${old:+ [keep current]}: " answer
+  answer="${answer//[[:space:]]/}"
+  if [ -z "$answer" ] && [ -n "$old" ]; then break; fi
+  if [[ "$answer" =~ ^[A-Za-z0-9-]{8,80}$ ]]; then set_value SOPHOS_CLIENT_ID "$answer"; break; fi
+  echo "   That doesn't look like a Client ID. Copy it again from Sophos Central (step 1 in INSTALL.md)."
+done
+
+# 2. Client secret (not shown on screen while you paste it)
+old=$(current SOPHOS_CLIENT_SECRET)
+[[ "$old" == paste-the-client* ]] && old=""
+while true; do
+  read -r -s -p "2. Sophos API Client Secret (nothing shows while you paste)${old:+ [keep current]}: " answer
   echo
-  echo "NEXT: put your Sophos API client ID and secret into the settings file:"
-  echo "      nano .env"
-  echo "Then run:  bash probe-api.sh"
+  answer="${answer//[[:space:]]/}"
+  if [ -z "$answer" ] && [ -n "$old" ]; then break; fi
+  if [[ "$answer" =~ ^[A-Za-z0-9._~+/=-]{8,200}$ ]]; then
+    set_value SOPHOS_CLIENT_SECRET "$answer"
+    echo "   Secret saved."
+    break
+  fi
+  echo "   That doesn't look like a Client Secret. Copy it again from where you noted it."
+done
+
+# 3. The date the key was made
+old=$(current SOPHOS_CREDENTIAL_CREATED)
+default="${old:-$(date +%F)}"
+while true; do
+  read -r -p "3. Date you created the API key, like 2026-12-03 [$default]: " answer
+  answer="${answer:-$default}"
+  if [[ "$answer" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [ "$(date -d "$answer" +%F 2>/dev/null)" = "$answer" ]; then set_value SOPHOS_CREDENTIAL_CREATED "$answer"; break; fi
+  echo "   Please type it as year-month-day, for example 2026-12-03."
+done
+
+# 4. Time zone
+old=$(current TZ)
+detected=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+if [ -z "$old" ] || [ "$old" = "UTC" ]; then default="${detected:-UTC}"; else default="$old"; fi
+while true; do
+  read -r -p "4. Time zone for times on screen, like America/New_York [$default]: " answer
+  answer="${answer:-$default}"
+  if [[ "$answer" =~ ^[A-Za-z0-9_+/-]{1,60}$ ]] && { [ "$answer" = "UTC" ] || [ -f "/usr/share/zoneinfo/$answer" ]; }; then
+    set_value TZ "$answer"; break
+  fi
+  echo "   Unknown time zone. Examples: America/New_York, America/Chicago, Europe/London."
+done
+
+echo
+echo "Settings saved in .env (only you can read it)."
+echo
+read -r -p "Run the API probe now? [Y/n] " answer
+if [[ ! "$answer" =~ ^[Nn] ]]; then
+  sudo bash probe-api.sh
 else
-  echo "Settings look filled in. Next run:  bash probe-api.sh"
+  echo "When you're ready, run:  sudo bash probe-api.sh"
 fi

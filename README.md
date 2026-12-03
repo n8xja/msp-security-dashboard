@@ -29,7 +29,14 @@ Every page has an **About this page** box explaining what's included and what's 
 
 **[INSTALL.md](INSTALL.md)** walks through it step by step for people who have never used Linux or Docker. Rocky Linux 9/10 and Ubuntu 22.04/24.04.
 
-You need a Linux server with Docker (the guide installs it), a **read-only** Sophos Central Partner API credential, and a web browser on the same network.
+You need a Linux server, a **read-only** Sophos Central Partner API credential, and a web browser on the same network. Three scripts do the work:
+
+| Script | Does |
+|---|---|
+| `sudo bash install-docker.sh` | Installs Docker from Docker's official source (Rocky, AlmaLinux, Red Hat, Ubuntu) |
+| `bash setup.sh` | Makes the private folders and asks for your Sophos key, key date and time zone; writes them to `.env` |
+| `sudo bash probe-api.sh` | Checks what your read-only key can reach; output is safe to share |
+| `bash update.sh` | Gets the newest version and rebuilds |
 
 ## Running the tests
 
