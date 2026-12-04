@@ -8,40 +8,48 @@ def _bands():
                      for lo, hi, name in config.DETECTION_SEVERITY_BANDS)
 
 
-def managed_rule():
-    return (f"**{config.LABEL_MANAGED}** means the customer is billed through MSP Flex and has an XDR or MDR "
+def _defaults():
+    from . import display
+    return display._env_words()
+
+
+def managed_rule(w=None):
+    w = w or _defaults()
+    return (f"**{w['managed']}** means the customer is billed through MSP Flex and has an XDR or MDR "
             f"product (codes: {', '.join(config.MANAGED_PRODUCT_CODES)}). Everyone else is "
-            f"**{config.LABEL_MONITOR}**, including Term customers. An administrator can override this per "
+            f"**{w['monitor']}**, including Term customers. An administrator can override this per "
             "customer; the Admin page shows both the automatic result and the override.")
 
 
-def _handled_default():
-    return {"sophos": f'The page starts with only "{config.LABEL_HANDLED_SOPHOS}" cases; clear the Handled by filter to see all.',
-            "self": f'The page starts with only "{config.LABEL_HANDLED_SELF}" cases; clear the Handled by filter to see all.',
-            "all": ""}[config.CASES_DEFAULT_HANDLED_BY]
+def _handled_default(w):
+    return {"sophos": f'The page starts with only "{w["handled_sophos"]}" cases; clear the Handled by filter to see all.',
+            "self": f'The page starts with only "{w["handled_self"]}" cases; clear the Handled by filter to see all.',
+            "all": ""}[w['cases_default_handled']]
 
 
-def cases():
+def cases(w=None):
+    w = w or _defaults()
     return f"""
 **Where it comes from:** Sophos Central cases for each customer, pulled every {config.CASES_EVERY_MINUTES} minutes.
 
 **What's included:** every open case, and cases closed in the last {config.CASES_CLOSED_DAYS} days
 (closed means status: {', '.join(config.CASE_CLOSED_STATUSES)}). Most severe first, then oldest first.
-"Handled by" shows whether Sophos's MDR team ("{config.LABEL_HANDLED_SOPHOS}") or your own team
-("{config.LABEL_HANDLED_SELF}") works the case. {_handled_default()}
+"Handled by" shows whether Sophos's MDR team ("{w['handled_sophos']}") or your own team
+("{w['handled_self']}") works the case. {_handled_default(w)}
 
 **What's left out, and why:**
 - Customers an administrator has hidden, and customers that aren't active in your partner account.
 - Customers that refused partner access when last asked (listed on the Data status page).
 - Cases closed more than {config.CASES_CLOSED_DAYS} days ago.
 
-{managed_rule()}
+{managed_rule(w)}
 
 Sophos's case has no web link, so use the case ID to find it in Sophos Central.
 """
 
 
-def detections():
+def detections(w=None):
+    w = w or _defaults()
     return f"""
 **Where it comes from:** Sophos Central detections for each customer, pulled every
 {config.DETECTIONS_EVERY_MINUTES} minutes, covering the last {config.DETECTIONS_DAYS} day(s).
@@ -55,7 +63,7 @@ High and critical are ticked by default; tick the others to see them.
 - Details such as user names, command lines and locations: they are kept privately on the
   server but not shown here.
 
-{managed_rule()}
+{managed_rule(w)}
 """
 
 
@@ -86,14 +94,30 @@ def status():
 """
 
 
-def tenants():
+def tenants(w=None):
+    w = w or _defaults()
     return f"""
 **What this does:** hide a customer from every page, or override whether it counts as managed.
 
 - **Show:** untick to hide a customer everywhere. Hidden customers are not pulled from Sophos at all.
 - **Override:** *Automatic* follows the rule below; *Managed* or *Monitor only* fixes it.
 
-{managed_rule()}
+{managed_rule(w)}
 
 Every change is written to the audit log with your name and the time.
+"""
+
+
+def display():
+    return """
+**What this does:** chooses the words and columns the Open cases and Detections pages use, for everyone.
+
+- Names and words are plain text: letters, numbers, spaces and . , & ' / ( ) + - only.
+- **Words:** what managed customers and everyone else are called (the Group column), and the two
+  "Handled by" names. Also which cases the Open cases page starts with.
+- **Columns:** tick to show, untick to hide, type a new name, and number them for their order.
+  Filters at the top of each page use the same names.
+- Download CSV gives exactly the shown columns, in that order, with these names.
+- Every change is recorded in the audit log, with who made it.
+- Until this page is first saved, the words come from the settings file (.env).
 """

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from . import config, db, rules
+from . import config, db, display, rules
 
 UTC = dt.timezone.utc
 
@@ -30,12 +30,15 @@ def safe_csv(df):
     string type, not 'object', so a check by column type would miss it."""
     def fix(v):
         return "'" + v if isinstance(v, str) and v.startswith(FORMULA_START) else v
-    return df.astype(object).map(fix).to_csv(index=False)
+    out = df.astype(object).map(fix)
+    out.columns = [fix(str(c)) for c in out.columns]       # column names too (admins can rename them)
+    return out.to_csv(index=False)
 
 
 def tenant_table(con):
     """Every known tenant with its automatic and effective Managed status and admin switches."""
     rows = []
+    w = display.words(con)
     for r in con.execute("SELECT t.*, s.hidden, s.managed_override, s.changed_by, s.changed_at "
                          "FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id"):
         r = dict(r)
@@ -43,7 +46,7 @@ def tenant_table(con):
         rows.append({
             "tenant_id": r["id"], "Customer": rules.tenant_name(r),
             "Billing": {"usage": "Flex", "term": "Term", "trial": "Trial"}.get(r["billing_type"], r["billing_type"]),
-            "Status": r["status"], "Automatic": rules.managed_label(r["auto_managed"]),
+            "Status": r["status"], "Automatic": rules.managed_label(r["auto_managed"], w),
             "Override": override, "managed": rules.is_managed(r["auto_managed"], override),
             "Show": not bool(r.get("hidden")), "Customer group": r.get("customer_group") or "",
             "Changed by": r.get("changed_by") or "", "Changed": local(r.get("changed_at")),
@@ -66,6 +69,7 @@ def left_off(con):
 def cases(con, now=None):
     now = now or dt.datetime.now(UTC)
     tenants = _visible_tenants(con)
+    w = display.words(con)
     rows = []
     for r in con.execute("SELECT * FROM cases"):
         r = dict(r)
@@ -75,9 +79,9 @@ def cases(con, now=None):
         is_open = rules.case_is_open(r["status"])
         rows.append({
             "Customer": t["Customer"], "Customer group": t["Customer group"],
-            "Group": rules.managed_label(t["managed"]),
+            "Group": rules.managed_label(t["managed"], w),
             "Severity": rules.case_severity(r["severity"]), "Case": r["name"], "Status": r["status"],
-            "Open": is_open, "Handled by": rules.handled_label(r["managed_by"]), "Assignee": r["assignee"] or "",
+            "Open": is_open, "Handled by": rules.handled_label(r["managed_by"], w), "Assignee": r["assignee"] or "",
             "Escalated": "Yes" if r["escalated"] else "", "Detections": r["detection_count"],
             "Opened": local(r["created_at"]), "Updated": local(r["updated_at"]),
             "Age": rules.age_text(r["created_at"], now) if is_open else "",
@@ -97,6 +101,7 @@ def detections(con, now=None):
     now = now or dt.datetime.now(UTC)
     since = (now - dt.timedelta(days=config.DETECTIONS_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
     tenants = _visible_tenants(con)
+    w = display.words(con)
     rows = []
     for r in con.execute("SELECT tenant_id, id, time, severity, type, rule, attack_type, device, device_type, "
                          "tactics FROM detections WHERE time >= ?", (since,)):
@@ -107,7 +112,7 @@ def detections(con, now=None):
         sev = rules.detection_severity(r["severity"])
         rows.append({
             "Customer": t["Customer"], "Customer group": t["Customer group"],
-            "Group": rules.managed_label(t["managed"]),
+            "Group": rules.managed_label(t["managed"], w),
             "Time": local(r["time"]), "Severity": sev, "Score": r["severity"], "Rule": r["rule"],
             "Type": r["type"], "Attack": r["attack_type"], "Device": r["device"], "Device type": r["device_type"],
             "MITRE tactic": r["tactics"],

@@ -57,6 +57,11 @@ CREATE TABLE IF NOT EXISTS tenant_pull (
     last_try TEXT,
     PRIMARY KEY (tenant_id, kind)
 );
+CREATE TABLE IF NOT EXISTS display_settings (
+    key TEXT PRIMARY KEY,          -- columns:cases | columns:detections | words
+    value TEXT,                    -- JSON, see app/display.py
+    changed_by TEXT, changed_at TEXT
+);
 CREATE TABLE IF NOT EXISTS pull_requests (
     kind TEXT PRIMARY KEY,         -- tenants | cases | detections
     requested_at TEXT, requested_by TEXT

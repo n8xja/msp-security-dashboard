@@ -55,3 +55,9 @@ def test_csv_guard_on_real_case_table(filled):
     import re
     assert "'=HYPERLINK" in out
     assert not any(re.search(r'(^|,)"?[=+@-]', line) for line in out.splitlines())
+
+
+def test_csv_guard_covers_column_names():
+    import pandas as pd
+    out = views.safe_csv(pd.DataFrame({"=HYPERLINK(1)": [1], "-Score": [2]}))
+    assert out.splitlines()[0] == "'=HYPERLINK(1),'-Score"

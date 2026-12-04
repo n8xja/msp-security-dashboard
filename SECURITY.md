@@ -43,7 +43,7 @@ browsers ──HTTPS──▶ proxy (nginx) ──▶ web (Streamlit) ──read
 - No default accounts, passwords, keys or certificates. Accounts are created only on the server's command line.
 - Sessions end after `SESSION_IDLE_MINUTES` (30) without a click, and immediately when an account is removed. Role changes take effect on the next click. Admin actions are re-checked on the server when they happen, not just hidden.
 - Collect only what's needed: hidden customers aren't pulled; data older than `RETENTION_DAYS` (90) is deleted; sensitive detection details are stored but never displayed.
-- Logging on by default: sign-ins, failures, lockouts, sign-outs, account and MFA changes, customer setting changes and pull requests, kept indefinitely in the audit log. INSTALL.md explains how to review it.
+- Logging on by default: sign-ins, failures, lockouts, sign-outs, account and MFA changes, customer setting changes, column and label changes and pull requests, kept indefinitely in the audit log. INSTALL.md explains how to review it.
 
 ## Known limitations and trade-offs
 

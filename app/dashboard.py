@@ -14,7 +14,7 @@ import streamlit as st
 # Streamlit puts only this file's folder on the import path; add the project folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import access, audit, config, db, pagehelp, views  # noqa: E402
+from app import access, audit, config, db, display, pagehelp, views  # noqa: E402
 
 _icon = config.branding_file(config.BRAND_ICON)
 st.set_page_config(page_title=config.BRAND_NAME, page_icon=str(_icon) if _icon else (config.BRAND_ICON or None),
@@ -77,24 +77,36 @@ def sev_style(col):
     return [SEV_STYLE.get(v, "") for v in col]
 
 
-def table(df, name, hide=()):
+def table(df, name, hide=(), page=None):
+    """Shows a table and its CSV download. With page ('cases' or 'detections') the columns,
+    their order and names follow Admin -> Columns and labels; the CSV matches the screen."""
     shown = df[[c for c in df.columns if not c.startswith("_") and c not in hide]]
-    styled = shown.style.apply(sev_style, subset=["Severity"]) if "Severity" in shown.columns else shown
+    sev = "Severity"
+    if page:
+        cols = display.columns(con(), page)
+        sev = next((c["label"] for c in cols if c["key"] == "Severity" and c["show"]), None)
+        shown = display.apply(shown, cols)
+    styled = shown.style.apply(sev_style, subset=[sev]) if sev in shown.columns else shown
     st.dataframe(styled, use_container_width=True, hide_index=True)
     st.download_button("Download CSV", views.safe_csv(shown), file_name=f"{name}.csv", mime="text/csv",
                        key=f"dl-{name}")
+
+
+def _label(page, key):
+    """A column's name as an administrator set it (used for the matching filter too)."""
+    return next((c["label"] for c in display.columns(con(), page) if c["key"] == key), key)
 
 
 def has_groups():
     return views.has_customer_groups(con())
 
 
-def customer_group_filter(df, key):
+def customer_group_filter(df, key, page):
     """A 'Customer group' filter (groups from the Partner Console), only when there are groups."""
     names = sorted(g for g in df["Customer group"].unique() if g)
     if not names:
         return []
-    return st.multiselect("Customer group", names, key=key,
+    return st.multiselect(_label(page, "Customer group"), names, key=key,
                           help="Groups of related customers, as set in the Partner Console")
 
 
@@ -105,17 +117,18 @@ def refresh_every():
 # -------------------------------------------------------------------- pages --
 def page_cases():
     st.title("Open cases: what needs attention now")
-    page_help(pagehelp.cases())
+    page_help(pagehelp.cases(display.words(con())))
     df_all = views.cases(con())
-    cgroups = customer_group_filter(df_all, "case_cgroup")
+    cgroups = customer_group_filter(df_all, "case_cgroup", "cases")
     c1, c2, c3, c4 = st.columns(4)
-    customers = c1.multiselect("Customer", sorted(df_all["Customer"].unique()), key="case_cust")
-    groups = c2.multiselect("Group", [config.LABEL_MANAGED, config.LABEL_MONITOR], key="case_group")
-    sevs = c3.multiselect("Severity", config.SEVERITIES, key="case_sev")
+    customers = c1.multiselect(_label("cases", "Customer"), sorted(df_all["Customer"].unique()), key="case_cust")
+    w = display.words(con())
+    # Filters hold codes, shown with the current words, so a change of words never strands a filter
+    groups = c2.multiselect(_label("cases", "Group"), ["managed", "monitor"], format_func=w.get, key="case_group")
+    sevs = c3.multiselect(_label("cases", "Severity"), config.SEVERITIES, key="case_sev")
     show_closed = c4.checkbox(f"Show closed in the last {config.CASES_CLOSED_DAYS} days", key="case_closed")
-    handled_default = {"sophos": [config.LABEL_HANDLED_SOPHOS], "self": [config.LABEL_HANDLED_SELF],
-                       "all": []}[config.CASES_DEFAULT_HANDLED_BY]
-    handled = st.multiselect("Handled by", [config.LABEL_HANDLED_SOPHOS, config.LABEL_HANDLED_SELF],
+    handled_default = {"sophos": ["handled_sophos"], "self": ["handled_self"], "all": []}[w["cases_default_handled"]]
+    handled = st.multiselect(_label("cases", "Handled by"), ["handled_sophos", "handled_self"], format_func=w.get,
                              default=handled_default, key="case_handled",
                              help="Who works the case. Clear it to see every case.")
 
@@ -124,8 +137,9 @@ def page_cases():
         still_allowed()
         last_pulled(["cases"])
         df = views.cases(con())
+        now_w = display.words(con())
         if handled:
-            df = df[df["Handled by"].isin(handled)]
+            df = df[df["Handled by"].isin([now_w[c] for c in handled])]
         open_df = df[df["Open"]]
         m = st.columns(4)
         m[0].metric("Open cases", len(open_df))
@@ -139,14 +153,14 @@ def page_cases():
         if customers:
             df = df[df["Customer"].isin(customers)]
         if groups:
-            df = df[df["Group"].isin(groups)]
+            df = df[df["Group"].isin([now_w[c] for c in groups])]
         if sevs:
             df = df[df["Severity"].isin(sevs)]
         if df.empty:
             st.info("No cases match. That's good news, unless a pull is overdue (see the line above) "
                     "or filters are hiding them.")
         else:
-            table(df, "cases", hide=("Open",) + (() if has_groups() else ("Customer group",)))
+            table(df, "cases", hide=("Open",) + (() if has_groups() else ("Customer group",)), page="cases")
         off = views.left_off(con())
         with st.expander("What was left off"):
             st.write(f"- {off['hidden']} customer(s) hidden by an administrator\n"
@@ -158,13 +172,14 @@ def page_cases():
 
 def page_detections():
     st.title("Detections: the last " + (f"{config.DETECTIONS_DAYS} days" if config.DETECTIONS_DAYS > 1 else "24 hours"))
-    page_help(pagehelp.detections())
+    page_help(pagehelp.detections(display.words(con())))
     df_all = views.detections(con())
-    cgroups = customer_group_filter(df_all, "det_cgroup")
+    cgroups = customer_group_filter(df_all, "det_cgroup", "detections")
     c1, c2, c3 = st.columns(3)
-    customers = c1.multiselect("Customer", sorted(df_all["Customer"].unique()), key="det_cust")
-    groups = c2.multiselect("Group", [config.LABEL_MANAGED, config.LABEL_MONITOR], key="det_group")
-    sevs = c3.multiselect("Severity", config.SEVERITIES, default=config.DETECTIONS_DEFAULT_SEVERITIES, key="det_sev")
+    customers = c1.multiselect(_label("detections", "Customer"), sorted(df_all["Customer"].unique()), key="det_cust")
+    w = display.words(con())
+    groups = c2.multiselect(_label("detections", "Group"), ["managed", "monitor"], format_func=w.get, key="det_group")
+    sevs = c3.multiselect(_label("detections", "Severity"), config.SEVERITIES, default=config.DETECTIONS_DEFAULT_SEVERITIES, key="det_sev")
 
     @st.fragment(run_every=refresh_every())
     def body():
@@ -180,13 +195,14 @@ def page_detections():
         if customers:
             df = df[df["Customer"].isin(customers)]
         if groups:
-            df = df[df["Group"].isin(groups)]
+            now_w = display.words(con())
+            df = df[df["Group"].isin([now_w[c] for c in groups])]
         if sevs:
             df = df[df["Severity"].isin(sevs)]
         if df.empty:
             st.info("No detections match. Tick more severities above to see lower ones.")
         else:
-            table(df, "detections", hide=() if has_groups() else ("Customer group",))
+            table(df, "detections", hide=() if has_groups() else ("Customer group",), page="detections")
         off = views.left_off(con())
         with st.expander("What was left off"):
             st.write(f"- {total - len(df)} detection(s) hidden by the filters above\n"
@@ -250,7 +266,7 @@ def page_tenants():
         st.error("Administrators only.")
         st.stop()
     st.title("Admin: customers shown and managed status")
-    page_help(pagehelp.tenants())
+    page_help(pagehelp.tenants(display.words(con())))
     df = views.tenant_table(con())
     if df.empty:
         st.info("No customers yet. The tenant list is pulled when the collector first starts; "
@@ -287,6 +303,95 @@ def page_tenants():
         if changed:
             time.sleep(0.5)
             st.rerun()
+
+
+def page_display():
+    acc = SESSION.account()
+    if not acc or "admin" not in acc["roles"]:
+        st.error("Administrators only.")
+        st.stop()
+    st.title("Admin: columns and labels")
+    page_help(pagehelp.display())
+    c = con()
+    w = display.words(c)
+
+    st.subheader("Words")
+    with st.form("display-words"):
+        a, b = st.columns(2)
+        new_w = {
+            "managed": a.text_input("Group: managed customers", w["managed"], max_chars=display.MAX_LABEL, key="w_managed"),
+            "monitor": b.text_input("Group: everyone else", w["monitor"], max_chars=display.MAX_LABEL, key="w_monitor"),
+            "handled_sophos": a.text_input("Handled by: Sophos MDR team", w["handled_sophos"],
+                                           max_chars=display.MAX_LABEL, key="w_handled_sophos"),
+            "handled_self": b.text_input("Handled by: your own team", w["handled_self"], max_chars=display.MAX_LABEL, key="w_handled_self"),
+        }
+        choices = {"sophos": "Only cases handled by Sophos MDR", "self": "Only cases your own team handles",
+                   "all": "All cases"}
+        new_w["cases_default_handled"] = st.radio(
+            "The Open cases page starts with", list(choices), format_func=choices.get, horizontal=True,
+            index=list(choices).index(w["cases_default_handled"]), key="w_cases_default")
+        if st.form_submit_button("Save words", type="primary"):
+            _save_display(lambda acc: _save_words(c, w, new_w, acc))
+
+    for page, title in (("cases", "Open cases page"), ("detections", "Detections page")):
+        st.subheader(f"Columns on the {title}")
+        st.caption("Untick a column to hide it, rename it, or change the order numbers. "
+                   "Download CSV gives the same columns, in the same order, with the same names.")
+        cols = display.columns(c, page)
+        frame = pd.DataFrame([{"Column": x["key"], "Show": x["show"], "Name shown": x["label"], "Order": i + 1}
+                              for i, x in enumerate(cols)])
+        edited = st.data_editor(
+            frame, hide_index=True, use_container_width=True, key=f"display-{page}", disabled=["Column"],
+            column_config={"Name shown": st.column_config.TextColumn(max_chars=display.MAX_LABEL, required=True),
+                           "Order": st.column_config.NumberColumn(min_value=1, max_value=99, step=1, required=True)})
+        a, b = st.columns(2)
+        if a.button("Save columns", key=f"save-{page}", type="primary"):
+            rows = [{"key": r["Column"], "show": bool(r["Show"]), "label": r["Name shown"], "order": r["Order"]}
+                    for _, r in edited.sort_values(["Order"], kind="stable").iterrows()]
+            _save_display(lambda acc: _save_columns(c, page, cols, rows, acc))
+        if b.button("Back to the standard columns", key=f"reset-{page}"):
+            rows = [{"key": k, "show": True, "label": k} for k in display.COLUMNS[page]]
+            _save_display(lambda acc: _save_columns(c, page, cols, rows, acc))
+
+
+def _save_display(do):
+    acc = SESSION.account()            # re-check on the server at the moment of saving
+    if not acc or "admin" not in acc["roles"]:
+        st.error("Administrators only.")
+        st.stop()
+    problems = do(acc)
+    if problems:
+        for p in problems:
+            st.error(p)
+        return
+    for k in [k for k in st.session_state if str(k).startswith(("display-", "w_"))]:
+        del st.session_state[k]        # show what was saved, not the old edits
+    st.success("Saved. Every page uses it from now on.")
+    time.sleep(0.5)
+    st.rerun()
+
+
+def _save_words(c, old, new, acc):
+    problems = display.check_words(new)
+    if problems:
+        return problems
+    saved = display.save_words(c, new, acc["username"])
+    changes = {k: f"{old[k]} -> {saved[k]}" for k in saved if saved[k] != old.get(k)}
+    if changes:
+        audit.record("display words changed", acc, IP, **changes)
+    return []
+
+
+def _save_columns(c, page, old, rows, acc):
+    problems = display.check_columns(rows)
+    if problems:
+        return problems
+    saved = display.save_columns(c, page, rows, acc["username"])
+    describe = lambda cols: ", ".join(f'{x["key"]}="{x["label"]}"' + ("" if x["show"] else " (hidden)")  # noqa: E731
+                                      for x in cols)
+    if describe(saved) != describe(old):
+        audit.record("display columns changed", acc, IP, page=page, was=describe(old), now=describe(saved))
+    return []
 
 
 def page_setup():
@@ -366,6 +471,7 @@ def main():
                               st.Page(page_status, title="Data status", icon="⏱️", url_path="status")]
     if admin:
         pages["Admin"] = [st.Page(page_tenants, title="Customers", icon="🏢", url_path="admin-customers"),
+                          st.Page(page_display, title="Columns and labels", icon="🧱", url_path="admin-display"),
                           st.Page(page_setup, title="Setup and audit", icon="🔒", url_path="admin-setup")]
     pages["Account"] = [st.Page(page_sign_in, title="Sign out" if SESSION.account(touch=False) else "Sign in",
                                 icon="🔑", url_path="sign-in", default=not viewer)]

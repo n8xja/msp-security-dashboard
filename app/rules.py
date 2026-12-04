@@ -30,10 +30,11 @@ def auto_managed(tenant):
     return any(c in config.MANAGED_PRODUCT_CODES for c in product_codes(tenant))
 
 
-def handled_label(managed_by):
-    """Sophos's case field managedBy ('sophos' or 'self') as the words set in .env."""
+def handled_label(managed_by, words=None):
+    """Sophos's case field managedBy ('sophos' or 'self') as the words an administrator chose."""
+    w = words or {"handled_sophos": config.LABEL_HANDLED_SOPHOS, "handled_self": config.LABEL_HANDLED_SELF}
     v = str(managed_by or "").lower()
-    return {"sophos": config.LABEL_HANDLED_SOPHOS, "self": config.LABEL_HANDLED_SELF}.get(v, v or "-")
+    return {"sophos": w["handled_sophos"], "self": w["handled_self"]}.get(v, v or "-")
 
 
 def is_managed(auto, override):
@@ -45,8 +46,9 @@ def is_managed(auto, override):
     return bool(auto)
 
 
-def managed_label(managed):
-    return config.LABEL_MANAGED if managed else config.LABEL_MONITOR
+def managed_label(managed, words=None):
+    w = words or {"managed": config.LABEL_MANAGED, "monitor": config.LABEL_MONITOR}
+    return w["managed"] if managed else w["monitor"]
 
 
 def detection_severity(value):

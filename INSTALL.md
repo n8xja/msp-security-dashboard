@@ -213,7 +213,6 @@ It prepares the project's private folders, then asks these questions. Have your 
 | `3. Date you created the API key` | Press Enter if it was today; otherwise type the date like `2026-12-03`. |
 | `4. Time zone` | Press Enter if the suggestion is right; otherwise type yours, like `America/New_York`. |
 | `5. Name shown at the top of the dashboard` | Your dashboard's name, for example `Alpha Secure Dashboard`. |
-| `5b. The name for cases worked by Sophos MDR` | Press Enter to keep `Sophos`, or type your own, for example `Alpha Secure SOC`. The Cases page shows these cases first. |
 | `6. The server's name` | Press Enter to accept, or type the name people will use, like `dashboard.example.local`. |
 | `6b. HTTPS port` and `HTTP port` | Press Enter to accept the suggestions. The script checks which ports are free: if this server also runs the Partner Console (which uses 443 and 80), it suggests 8443 and 8080 instead. Then the dashboard's address ends in `:8443`, for example `https://dashboard.example.local:8443`. |
 | `7. Viewer networks` | The computers that may look at the cases and detections pages **without signing in**, such as a wallboard screen (`10.0.20.15`) or a whole network (`10.0.20.0/24`). Several are separated by commas. Type `none` if everyone should sign in. Keep this as small as you can: anyone at those addresses sees every customer's security cases. |
@@ -310,7 +309,7 @@ The dashboard starts by itself after the server reboots.
 
 ### What the audit log records
 
-Every sign-in, failed sign-in and lockout, sign-out, account change, hidden or shown customer, managed override, and "Pull now" request, with who, when and from which address. Look for: many "sign-in failed" lines for one user name or from one address (someone guessing passwords), sign-ins at odd hours, or customer changes nobody remembers making. Entries are kept for good; `bash audit.sh verify` says whether any line in the middle was changed or removed. It can't tell if the newest lines were cut off, so entries made by the dashboard are also copied to its container log: `sudo docker compose logs web collector | grep AUDIT` shows the recent ones.
+Every sign-in, failed sign-in and lockout, sign-out, account change, hidden or shown customer, managed override, column or label change, and "Pull now" request, with who, when and from which address. Look for: many "sign-in failed" lines for one user name or from one address (someone guessing passwords), sign-ins at odd hours, or customer changes nobody remembers making. Entries are kept for good; `bash audit.sh verify` says whether any line in the middle was changed or removed. It can't tell if the newest lines were cut off, so entries made by the dashboard are also copied to its container log: `sudo docker compose logs web collector | grep AUDIT` shows the recent ones.
 
 ---
 
