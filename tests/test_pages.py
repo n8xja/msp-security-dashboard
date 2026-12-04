@@ -19,6 +19,7 @@ d.main()
 def app_env(filled, monkeypatch):
     import streamlit as st
     st.cache_resource.clear()
+    st.cache_data.clear()
     monkeypatch.setattr(config, "PAGE_REFRESH_MINUTES", 0)
     return filled
 

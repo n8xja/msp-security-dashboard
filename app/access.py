@@ -37,6 +37,20 @@ def on_viewer_network(ip):
     return any(addr in n for n in config.VIEWER_NETWORKS)
 
 
+DOCKER_NETS = ipaddress.ip_network("172.16.0.0/12")
+
+
+def single_client(ip):
+    """True if the address looks like one real computer, not one many visitors share
+    (Docker's own addresses, this server, or unknown)."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return not (addr.is_loopback or addr.is_unspecified or addr.is_link_local
+                or (addr.version == 4 and addr in DOCKER_NETS))
+
+
 class Session:
     """Wraps Streamlit's per-browser session state (a dict-like object)."""
 

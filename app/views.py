@@ -97,10 +97,10 @@ def cases(con, now=None):
             "Age": rules.age_text(r["created_at"], now) if is_open else "",
             "Case ID": r["id"],
             "_managed": bool(t["managed"]), "_sev": rules.SEVERITY_RANK[rules.case_severity(r["severity"])],
-            "_created": r["created_at"] or "",
+            "_created": r["created_at"] or "", "_tenant": r["tenant_id"],
         })
     cols = ["Customer", "Customer group", "Group", "Severity", "Case", "Status", "Open", "Handled by", "Assignee", "Escalated",
-            "Detections", "Opened", "Updated", "Age", "Case ID", "_managed", "_sev", "_created"]
+            "Detections", "Opened", "Updated", "Age", "Case ID", "_managed", "_sev", "_created", "_tenant"]
     df = pd.DataFrame(rows, columns=cols).astype({"Open": bool, "_managed": bool, "_sev": int})
     # Managed first, then open before closed, most severe, oldest first
     return df.sort_values(["_managed", "Open", "_sev", "_created"],
@@ -127,11 +127,62 @@ def detections(con, now=None):
             "Type": r["type"], "Attack": r["attack_type"], "Device": r["device"], "Device type": r["device_type"],
             "MITRE tactic": r["tactics"],
             "_managed": bool(t["managed"]), "_sev": rules.SEVERITY_RANK[sev], "_time": r["time"] or "",
+            "_tenant": r["tenant_id"],
         })
     cols = ["Customer", "Customer group", "Group", "Time", "Severity", "Score", "Rule", "Type", "Attack", "Device", "Device type",
-            "MITRE tactic", "_managed", "_sev", "_time"]
+            "MITRE tactic", "_managed", "_sev", "_time", "_tenant"]
     df = pd.DataFrame(rows, columns=cols).astype({"_managed": bool, "_sev": int})
     return df.sort_values(["_managed", "_sev", "_time"], ascending=[False, True, False]).reset_index(drop=True)
+
+
+def wall(con, kind, now=None, rows=None):
+    """What a wallboard screen shows ('cases' or 'detections'): severity totals, then one
+    line per customer, worst first. Plain values only; the page escapes them.
+
+    Cases: open cases handled by whoever the Cases page starts with (Admin -> Columns
+    and labels), plus how many are New and how many closed recently.
+    Detections: every severity in the last DETECTIONS_DAYS, with the latest time.
+    Only shown, active customers with XDR or MDR count; those with nothing to show
+    are counted, not listed.
+    """
+    now = now or dt.datetime.now(UTC)
+    rows = rows or config.WALL_ROWS
+    w = display.words(con)
+    if kind == "cases":
+        df = cases(con, now)
+        handled = {"sophos": [w["handled_sophos"]], "self": [w["handled_self"]], "all": None}[w["cases_default_handled"]]
+        if handled:
+            df = df[df["Handled by"].isin(handled)]
+        closed = df[~df["Open"]]
+        df = df[df["Open"]]
+    else:
+        df = detections(con, now)
+        closed = df.iloc[0:0]
+    t = _visible_tenants(con)
+    t = t[~t.index.isin(without_xdr_or_mdr(con))]
+    lines = []
+    for tid, cust in t.iterrows():
+        mine = df[df["_tenant"] == tid]
+        counts = {s: int((mine["Severity"] == s).sum()) for s in config.SEVERITIES}
+        line = {"customer": cust["Customer"], "group": rules.managed_label(cust["managed"], w),
+                "counts": counts, "total": len(mine), "worst": next((s for s in config.SEVERITIES if counts[s]), None)}
+        if kind == "cases":
+            line["new"] = int((mine["Status"].str.lower() == "new").sum())
+            line["closed"] = int((closed["_tenant"] == tid).sum())
+        else:
+            line["latest"] = local(mine["_time"].max(), "%H:%M") if len(mine) else ""
+        lines.append(line)
+    busy = sorted((ln for ln in lines if ln["total"]),
+                  key=lambda ln: tuple(-ln["counts"][s] for s in config.SEVERITIES) + (ln["customer"].lower(),))
+    status = pull_status(con, now)[kind]
+    out = {"kind": kind, "totals": {s: sum(ln["counts"][s] for ln in busy) for s in config.SEVERITIES},
+           "total": sum(ln["total"] for ln in busy), "lines": busy[:rows], "more_busy": max(0, len(busy) - rows),
+           "quiet": len(lines) - len(busy), "last_pulled": status["last_ok_short"], "overdue": status["overdue"],
+           "handled": w["cases_default_handled"], "words": w}
+    if kind == "cases":
+        out["new"] = sum(ln["new"] for ln in busy)
+        out["closed"] = sum(ln["closed"] for ln in lines)
+    return out
 
 
 def pull_status(con, now=None):

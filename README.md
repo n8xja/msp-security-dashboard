@@ -10,12 +10,13 @@ A self-hosted web console for Sophos Central MSP partners. It reads every custom
 |---|---|
 | **Open cases** | Every open case plus those closed in the last 7 days, managed customers first, then most severe and oldest. Customer, group, severity, status, who handles it (Sophos MDR or your team), assignee, opened, updated, age and case ID. Tiles for open, critical, high and recently closed. Filters by customer, group and severity. |
 | **Detections** | The last 24 hours. Sophos's 0-10 score is named critical, high, medium or low; high and critical are shown by default. Rule, device, attack type and MITRE tactic. User names, command lines and locations stay on the server and are never shown. |
+| **Wallboards** (`/wall-cases`, `/wall-detections`) | For a TV in the SOC: dark, large print, no menus, refreshes itself every 30 seconds, so a screen in kiosk mode needs no clicks. Severity tiles, then one line per customer, worst first; customers with nothing open are counted, not listed. A red banner appears if the data stops updating. |
 | **Data status** | When tenants, cases and detections were last pulled, which customers Sophos refused and why. Administrators get **Pull now** buttons. |
 | **Admin: Customers** | Hide a customer from every page (it's no longer pulled at all), or override Managed / Monitor only. Shows both the automatic result and the override. |
 | **Admin: Columns and labels** | Choose, rename and order the columns of the Open cases and Detections pages (Download CSV follows), and name the Managed / Monitor only and Handled by groups. Every change is in the audit log. |
 | **Admin: Setup and audit** | Settings checklist, Sophos key age, viewer networks, and the tamper-evident audit log with its integrity check. |
 
-Every page has an **About this page** box saying what's included and, as important, what's left out. The cases, detections and audit tables have a Download CSV button (every cell guarded against spreadsheet formula injection). Open pages refresh their tables in place every few minutes, which suits a wallboard. Light and dark themes in your brand colour.
+Every page has an **About this page** box saying what's included and, as important, what's left out. The cases, detections and audit tables have a Download CSV button (every cell guarded against spreadsheet formula injection). Open pages refresh their tables in place every few minutes. Light and dark themes in your brand colour.
 
 ## Key rules
 

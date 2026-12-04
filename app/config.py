@@ -72,6 +72,9 @@ CASES_CLOSED_DAYS = _int("CASES_CLOSED_DAYS", 7, 0, 365)
 DETECTIONS_DAYS = _int("DETECTIONS_DAYS", 1, 1, 30)
 RETENTION_DAYS = _int("RETENTION_DAYS", 90, 7, 3650)
 PAGE_REFRESH_MINUTES = _int("PAGE_REFRESH_MINUTES", 5, 0, 120)   # 0 = never
+# Wallboard screens (/wall-cases, /wall-detections): seconds between refreshes, customers listed
+WALL_REFRESH_SECONDS = _int("WALL_REFRESH_SECONDS", 30, 10, 600)
+WALL_ROWS = _int("WALL_ROWS", 14, 3, 50)
 # Case statuses that mean "closed". Everything else counts as open.
 CASE_CLOSED_STATUSES = [s.lower() for s in _list("CASE_CLOSED_STATUSES", "resolved,closed")]
 

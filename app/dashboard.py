@@ -1,10 +1,12 @@
 """Web dashboard (Streamlit). Started by the web container; open it in a browser.
 
 Who sees what is decided only by app/access.py. Nothing from Sophos or a user
-is ever rendered as HTML.
+is rendered as HTML, except on the wallboards, where app/wallboard.py escapes
+every value first.
 """
 import sys
 import threading
+from urllib.parse import urlsplit
 import time
 from pathlib import Path
 
@@ -14,7 +16,7 @@ import streamlit as st
 # Streamlit puts only this file's folder on the import path; add the project folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import access, audit, config, db, display, pagehelp, views  # noqa: E402
+from app import access, audit, config, db, display, pagehelp, views, wallboard  # noqa: E402
 
 _icon = config.branding_file(config.BRAND_ICON)
 st.set_page_config(page_title=config.BRAND_NAME, page_icon=str(_icon) if _icon else (config.BRAND_ICON or None),
@@ -456,7 +458,50 @@ def page_sign_in():
             st.error(message)
     if not SESSION.has_any_users():
         st.info("No users have been set up yet. On the server, run:  bash add-user.sh yourname")
+    if access.single_client(IP):
+        st.caption(f"This computer's address, as the dashboard sees it: {IP}. A wallboard screen at this address can "
+                   "show the pages without signing in once an administrator adds it to the viewer networks "
+                   "(bash setup.sh, question 7).")
+    else:
+        st.caption(f"This computer reaches the dashboard through a shared address ({IP}). Never add it to the "
+                   "viewer networks: everyone arriving the same way would see every customer without signing in.")
     footer()
+
+
+def _wall_address(page):
+    """The screen's own address without any query, shown small so whoever sets up a TV can copy it."""
+    try:
+        u = urlsplit(st.context.url or "")
+        return f"{u.scheme}://{u.netloc}/{page}" if u.netloc else f"/{page}"
+    except (ValueError, AttributeError):
+        return f"/{page}"
+
+
+@st.cache_data(ttl=config.WALL_REFRESH_SECONDS, show_spinner=False, max_entries=4)
+def wall_data(kind):
+    """The same for every screen, so worked out once per refresh however many screens are open."""
+    return views.wall(con(), kind)
+
+
+def wall(kind):
+    """A wallboard: dark, large print, no menus, refreshes itself (no clicks needed)."""
+    st.html(wallboard.CSS)
+    page = f"wall-{kind}"
+
+    @st.fragment(run_every=f"{config.WALL_REFRESH_SECONDS}s")
+    def body():
+        still_allowed()
+        labels = {k: _label(kind, k) for k in ("Customer", "Group")}
+        st.html(wallboard.page(wall_data(kind), labels, _wall_address(page)))
+    body()
+
+
+def page_wall_cases():
+    wall("cases")
+
+
+def page_wall_detections():
+    wall("detections")
 
 
 # --------------------------------------------------------------- navigation --
@@ -471,13 +516,17 @@ def main():
         pages["Dashboard"] = [st.Page(page_cases, title="Open cases", icon="🗂️", url_path="cases", default=True),
                               st.Page(page_detections, title="Detections", icon="🚨", url_path="detections"),
                               st.Page(page_status, title="Data status", icon="⏱️", url_path="status")]
+        pages["Wallboard (TV screens)"] = [
+            st.Page(page_wall_cases, title="Cases wall", icon="📺", url_path="wall-cases"),
+            st.Page(page_wall_detections, title="Detections wall", icon="📺", url_path="wall-detections")]
     if admin:
         pages["Admin"] = [st.Page(page_tenants, title="Customers", icon="🏢", url_path="admin-customers"),
                           st.Page(page_display, title="Columns and labels", icon="🧱", url_path="admin-display"),
                           st.Page(page_setup, title="Setup and audit", icon="🔒", url_path="admin-setup")]
     pages["Account"] = [st.Page(page_sign_in, title="Sign out" if SESSION.account(touch=False) else "Sign in",
                                 icon="🔑", url_path="sign-in", default=not viewer)]
-    st.navigation(pages).run()
+    on_wall = urlsplit(st.context.url or "").path.rstrip("/").rsplit("/", 1)[-1].startswith("wall-")
+    st.navigation(pages, position="hidden" if on_wall else "sidebar").run()
 
 
 if __name__ == "__main__":     # Streamlit runs this file as __main__

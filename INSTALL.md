@@ -307,6 +307,22 @@ All commands are run from the project folder: first type `cd ~/msp-security-dash
 
 The dashboard starts by itself after the server reboots.
 
+### Putting a wallboard on a TV
+
+There are two wallboard pages, one per screen:
+
+- `https://<server address>/wall-cases`: open cases, by customer
+- `https://<server address>/wall-detections`: detections from the last 24 hours, by customer
+
+1. Give the TV's computer (or stick) a fixed address on your network, for example `10.0.20.15`.
+2. Run `bash setup.sh` and add that address at question **7. Viewer networks**. This lets that one screen show the pages **without signing in**. Then `bash start.sh`.
+3. On the TV's computer, open the address in a browser in kiosk (full-screen) mode. For example Chrome or Edge: `chrome --kiosk https://<server address>/wall-cases`. If you're still using the self-signed certificate, accept its warning once first, or install your own CA's certificate on the TV computer (see "Using a certificate from your own CA").
+4. Leave it. The page updates itself every 30 seconds and needs no clicks.
+
+A screen that is **not** on the viewer list gets the sign-in page instead, and is signed out again after `SESSION_IDLE_MINUTES` without a click, so kiosk screens must be on the list. **Never sign in on a TV**: the wallboards have no menu, so there is no Sign out button there. Signed-in people also find both wallboards in the menu under **Wallboard (TV screens)**.
+
+The Cases wall shows the same cases the Cases page starts with (Admin → Columns and labels, "The Open cases page starts with"), and uses the names set there for the Customer and Group columns and the Managed / Monitor only words.
+
 ### What the audit log records
 
 Every sign-in, failed sign-in and lockout, sign-out, account change, hidden or shown customer, managed override, column or label change, and "Pull now" request, with who, when and from which address. Look for: many "sign-in failed" lines for one user name or from one address (someone guessing passwords), sign-ins at odd hours, or customer changes nobody remembers making. Entries are kept for good; `bash audit.sh verify` says whether any line in the middle was changed or removed. It can't tell if the newest lines were cut off, so entries made by the dashboard are also copied to its container log: `sudo docker compose logs web collector | grep AUDIT` shows the recent ones.
@@ -348,6 +364,8 @@ Back up these from the project folder: `.env` (your settings and Sophos secret: 
 | `Sign-in to Sophos failed (HTTP 400 ...)` or `(HTTP 401 ...)` | The ID or secret is wrong, has a space in it, or the key was deleted. Run `bash setup.sh` again and paste them carefully. If in doubt, make a new key (step 1). |
 | `These credentials belong to a tenant, not a partner` | The key was made inside one customer's Sophos Central, not in Sophos Central **Partner**. Make a new one in Partner (step 1). |
 | A customer listed as skipped with `HTTP 403` | Sophos refused that customer. Usually they turned off partner access, or have no XDR, EDR or MDR (needed for detections). It's tried again at every pull. |
+| A wallboard TV shows the sign-in page | That screen's address isn't in the viewer networks. The sign-in page shows, at the bottom, the address the dashboard sees for that screen. Add it with `bash setup.sh` (question 7), then `bash start.sh`. |
+| A wallboard shows a red **Not up to date** banner | The last pull is overdue. Open Data status (signed in) and see "If something goes wrong" for the message shown there. |
 | `permission denied while trying to connect to the Docker daemon` | You left out `sudo` in front of a command that needs it, such as `sudo bash probe-api.sh`. |
 | `Please run this without sudo` | Run the same command again without `sudo` in front. |
 | `The settings file (.env) belongs to another user` | Run the `sudo chown` line it prints, then `bash setup.sh` again. |

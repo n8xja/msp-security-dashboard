@@ -172,6 +172,27 @@ for kind in HTTPS HTTP; do
 done
 
 # 7. Who may view without signing in
+docker_overlap() {     # true if any entry overlaps Docker's 172.16.0.0/12
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import ipaddress,sys
+d=ipaddress.ip_network("172.16.0.0/12")
+for e in sys.argv[1].split(","):
+    try:
+        n=ipaddress.ip_network(e,strict=False)
+    except ValueError:
+        continue
+    if n.version==4 and n.overlaps(d):
+        sys.exit(0)
+sys.exit(1)' "$1"
+    return
+  fi
+  local e
+  IFS=',' read -ra _entries <<< "$1"
+  for e in "${_entries[@]}"; do
+    [[ "$e" =~ ^172\.(1[6-9]|2[0-9]|3[01])\. || "$e" =~ ^(0\.0\.0\.0|172\.0\.0\.0)/ ]] && return 0
+  done
+  return 1
+}
 old=$(current VIEWER_NETWORKS)
 echo "7. Which computers may VIEW the cases and detections pages without signing in?"
 echo "   Type address ranges separated by commas (for example a wallboard: 10.0.20.15,"
@@ -181,8 +202,17 @@ while true; do
   answer="${answer:-${old:-none}}"
   answer="${answer//[[:space:]]/}"
   [ "$answer" = "none" ] && answer=""
-  if [ -z "$answer" ] || [[ "$answer" =~ ^[0-9a-fA-F.:/,]{3,500}$ ]]; then set_value VIEWER_NETWORKS "$answer"; break; fi
-  echo "   That doesn't look like addresses. Example: 10.0.20.0/24,10.0.30.15"
+  if [ -n "$answer" ] && ! [[ "$answer" =~ ^[0-9a-fA-F.:/,]{3,500}$ ]]; then
+    echo "   That doesn't look like addresses. Example: 10.0.20.0/24,10.0.30.15"
+    continue
+  fi
+  if docker_overlap "$answer"; then
+    echo "   Not allowed: that includes Docker's own addresses (172.16.0.0 to 172.31.255.255)."
+    echo "   Visitors over IPv6, or from the server itself, can appear with those addresses, so they"
+    echo "   would see every customer without signing in. Use your office's real addresses instead."
+    continue
+  fi
+  set_value VIEWER_NETWORKS "$answer"; break
 done
 
 # 8. Where the customer list comes from

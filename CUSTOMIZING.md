@@ -47,6 +47,8 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 | `DETECTIONS_EVERY_MINUTES` | `15` | How often detections are pulled. |
 | `TENANTS_EVERY_HOURS` | `24` | How often the customer list and product codes are pulled. |
 | `PAGE_REFRESH_MINUTES` | `5` | How often open pages refresh their tables in place (no browser reload). 0 turns it off. |
+| `WALL_REFRESH_SECONDS` | `30` | How often the wallboard pages (`/wall-cases`, `/wall-detections`) refresh, 10 to 600. They only read the dashboard's own database, never Sophos. |
+| `WALL_ROWS` | `14` | How many customers a wallboard lists (3 to 50). Fourteen fit a 1080p or 4K TV; the rest are counted on an "and N more" line. |
 
 ## What the pages show
 
