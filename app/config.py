@@ -176,7 +176,7 @@ def credential_state(value):
     return "missing" if not value or value.startswith(PLACEHOLDER) else "set"
 
 
-def check(need_secret=True):
+def check(need_secret=True, need_tenant_key=False):
     """Plain-words list of settings problems. Empty means all good.
 
     The web container never has the Sophos secret, so it calls check(need_secret=False).
@@ -191,7 +191,8 @@ def check(need_secret=True):
         problems.append("SOPHOS_CREDENTIAL_CREATED must look like 2026-12-03.")
     if PROBE_TENANT_ID and not UUID.match(PROBE_TENANT_ID):
         problems.append("PROBE_TENANT_ID must be a tenant ID like 1a2b3c4d-1111-2222-3333-444455556666, or empty.")
-    if need_secret and TENANT_SOURCE == "console":
+    # Only the collector receives the Partner Console key; the probe and web never do.
+    if need_tenant_key and TENANT_SOURCE == "console":
         if not TENANT_API_KEY_FORMAT.fullmatch(TENANT_API_KEY):
             problems.append("TENANT_API_KEY is missing or doesn't look like a Partner Console key (it starts "
                             "with mpc_). Run  bash setup.sh  and paste the key from  bash add-api-client.sh.")

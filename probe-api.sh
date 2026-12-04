@@ -10,7 +10,7 @@ if [ ! -f .env ]; then
 fi
 
 echo "Building the probe (the first time takes a minute or two)..."
-docker compose --profile tools build --pull --quiet probe
+docker compose build --pull --quiet collector     # the image the probe shares
 echo
 # The report is only readable by you (it describes your Sophos setup)
 umask 077

@@ -340,7 +340,7 @@ def tick(api, con, now=None):
 
 def main():
     logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    problems = config.check()
+    problems = config.check(need_tenant_key=True)
     for p in problems:
         log.error("Setting problem: %s", p)
     if any("SOPHOS_CLIENT" in p for p in problems):

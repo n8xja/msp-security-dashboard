@@ -160,3 +160,12 @@ def test_codes_from_sophos_while_console_has_none(con, console):
     assert tenant(con, EAST)["auto_managed"] == 1 and tenant(con, WEST)["auto_managed"] == 0
     msg = db.last_pulls(con)["tenants"]["last_ok"]["message"]
     assert "read from Sophos" in msg and "without product codes" in msg   # the others had no Sophos entry
+
+
+def test_only_the_collector_checks_the_console_key(monkeypatch):
+    monkeypatch.setattr(config, "TENANT_SOURCE", "console")
+    monkeypatch.setattr(config, "TENANT_API_KEY", "")        # blanked, as in the probe and web containers
+    assert not any("TENANT_API_KEY" in p for p in config.check())
+    assert any("TENANT_API_KEY" in p for p in config.check(need_tenant_key=True))
+    monkeypatch.setattr(config, "TENANT_API_KEY", KEY)
+    assert not any("TENANT_API_KEY" in p for p in config.check(need_tenant_key=True))
