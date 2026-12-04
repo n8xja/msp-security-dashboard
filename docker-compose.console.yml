@@ -12,7 +12,7 @@ services:
       # The console's public certificate. If the console replaces it, restart this
       # dashboard (bash start.sh) so the collector sees the new file.
       - type: bind
-        source: ${PARTNER_CONSOLE_DIR:?Run bash setup.sh: PARTNER_CONSOLE_DIR is not set}/api-certs/api-ca.crt
+        source: "${PARTNER_CONSOLE_DIR:?PARTNER_CONSOLE_DIR is not set - run bash setup.sh}/api-certs/api-ca.crt"
         target: /certs/api-ca.crt
         read_only: true
         bind:
