@@ -144,6 +144,33 @@ while true; do
   echo "   Letters, numbers, dots and dashes only, for example dashboard.example.local"
 done
 
+# 6b. Web ports (another program, such as the Partner Console, may already use 443 or 80)
+source ./ports.sh
+echo "6b. Web ports. Checking which ones are free on this server..."
+for kind in HTTPS HTTP; do
+  if [ "$kind" = HTTPS ]; then inside=443; candidates="443 8443 9443 10443"; else inside=80; candidates="80 8080 8081 8880"; fi
+  old=$(current ${kind}_PORT)
+  old="${old:-$inside}"
+  if ! port_taken "$old" "$inside"; then default="$old"; else default=$(first_free_port "$inside" $candidates); fi
+  [ "$old" != "$default" ] && echo "   Port $old is already used by $(port_user "$old")."
+  while true; do
+    label="secure web port (https)"; [ "$kind" = HTTP ] && label="plain web port (only redirects to https)"
+    read -r -p "   ${kind} port, the ${label} [${default}]: " answer
+    answer="${answer:-$default}"
+    if ! [[ "$answer" =~ ^[0-9]{1,5}$ ]] || [ "$answer" -lt 1 ] || [ "$answer" -gt 65535 ]; then
+      echo "   Please type a number from 1 to 65535."; continue
+    fi
+    if [ "$kind" = HTTP ] && [ "$answer" = "$(current HTTPS_PORT)" ]; then
+      echo "   That's the https port. Choose a different one."; continue
+    fi
+    if port_taken "$answer" "$inside"; then
+      echo "   Port $answer is already used by $(port_user "$answer"). Choose another, for example $(first_free_port "$inside" $candidates)."
+      continue
+    fi
+    set_value ${kind}_PORT "$answer"; break
+  done
+done
+
 # 7. Who may view without signing in
 old=$(current VIEWER_NETWORKS)
 echo "7. Which computers may VIEW the cases and detections pages without signing in?"

@@ -23,8 +23,8 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 | Setting | Default | What it does |
 |---|---|---|
 | `SERVER_NAME` | `security-dashboard` | The server's name as people type it; used in the self-signed certificate. |
-| `HTTPS_PORT` | `443` | The secure web port. |
-| `HTTP_PORT` | `80` | The plain web port; it only redirects to HTTPS. |
+| `HTTPS_PORT` | `443` | The secure web port. Asked by setup.sh, which checks it's free and suggests 8443 if another program (such as the Partner Console) uses 443. |
+| `HTTP_PORT` | `80` | The plain web port; it only redirects to HTTPS. Asked by setup.sh, which suggests 8080 if 80 is taken. |
 | `LISTEN_ADDRESS` | (empty) | Optional: listen on only this one of the server's addresses. |
 | `VIEWER_NETWORKS` | (empty) | Addresses or ranges (comma separated) that may view the dashboard pages without signing in, e.g. a wallboard. Empty means everyone signs in. Admin pages always need sign-in and an authenticator code. Never list Docker's own 172.16.0.0/12 addresses. |
 

@@ -31,6 +31,19 @@ if grep -qE '^COMPOSE_FILE=.*docker-compose.console.yml' .env; then
   fi
 fi
 
+# The web ports must be free (another program, such as the Partner Console, may use them)
+source ./ports.sh
+for pair in "HTTPS_PORT 443" "HTTP_PORT 80"; do
+  set -- $pair
+  P=$(grep -E "^$1=" .env | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')
+  P="${P:-$2}"
+  if port_taken "$P" "$2"; then
+    echo "Port $P ($1) is already used by $(port_user "$P")."
+    echo "Run  bash setup.sh  and choose a free port at question 6b (it suggests one), then it starts by itself."
+    exit 1
+  fi
+done
+
 echo "Building and starting (the first time takes a few minutes)..."
 sudo docker compose up -d --build --remove-orphans
 

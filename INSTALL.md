@@ -214,6 +214,7 @@ It prepares the project's private folders, then asks these questions. Have your 
 | `4. Time zone` | Press Enter if the suggestion is right; otherwise type yours, like `America/New_York`. |
 | `5. Name shown at the top of the dashboard` | Your dashboard's name, for example `Alpha Secure Dashboard`. |
 | `6. The server's name` | Press Enter to accept, or type the name people will use, like `dashboard.example.local`. |
+| `6b. HTTPS port` and `HTTP port` | Press Enter to accept the suggestions. The script checks which ports are free: if this server also runs the Partner Console (which uses 443 and 80), it suggests 8443 and 8080 instead. Then the dashboard's address ends in `:8443`, for example `https://dashboard.example.local:8443`. |
 | `7. Viewer networks` | The computers that may look at the cases and detections pages **without signing in**, such as a wallboard screen (`10.0.20.15`) or a whole network (`10.0.20.0/24`). Several are separated by commas. Type `none` if everyone should sign in. Keep this as small as you can: anyone at those addresses sees every customer's security cases. |
 | `8. Use the Partner Console?` | `y` if this server also runs the MSP Partner Console (see "Customer list from the Partner Console" below). Then press Enter to accept its folder, and paste the key it tells you to make. **Nothing appears while you paste the key.** Type `n` if the server has no Partner Console: the customer list then comes from Sophos. |
 | `Run the API probe first?` | `y` the very first time (see below), otherwise press Enter. |
@@ -357,6 +358,7 @@ Back up these from the project folder: `.env` (your settings and Sophos secret: 
 | Data status: "Tenant API answered 401" | The key is wrong, expired or revoked. Make a new one (`bash add-api-client.sh add security-dashboard` in the console's folder) and run `bash setup.sh` here. |
 | Data status: "product codes ... read from Sophos" | Normal until the Partner Console's Tenant API sends product codes itself. Nothing to do. |
 | Data status: "without product codes" | Neither the console nor Sophos gave product codes for those customers, so they keep the Managed status they had. Check the Sophos key with `bash status.sh`; set an Override on Admin → Customers if one is wrong. |
+| `failed to bind host port ... address already in use` or `Port 80 (HTTP_PORT) is already used` | Another program, often the Partner Console, already uses that port. Run `bash setup.sh`, press Enter at each question until 6b, and accept the free ports it suggests. Then run `bash open-firewall.sh` so other computers can reach the new port. |
 | `Docker is not installed yet` | Run `sudo bash install-docker.sh` (step 6). |
 | The browser says "This site can't be reached" | Check `bash status.sh` shows `proxy` and `web` as running. Then run `bash open-firewall.sh`. |
 | The page shows "Pull overdue" in amber | The collector is stuck or Sophos is refusing it. Run `bash status.sh` and look at the last lines from the collector. |
