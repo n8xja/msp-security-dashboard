@@ -167,13 +167,17 @@ def pull_tenants_from_console(tapi, con, sophos=None):
 
 
 def tenants_to_collect(con):
-    """Active tenants seen in the last tenant pull, not hidden by an admin, and not
-    refused by Sophos (per the Partner Console). Refused ones would only fail every pull."""
-    rows = con.execute(
+    """Active tenants seen in the last tenant pull, not hidden by an admin, not refused by
+    Sophos (per the Partner Console), and holding XDR or MDR: only those have cases and
+    detections, so asking the others would only waste calls."""
+    rows = [dict(r) for r in con.execute(
         "SELECT t.* FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id "
         "WHERE t.status = 'active' AND COALESCE(s.hidden, 0) = 0 AND COALESCE(t.readable, 1) = 1 "
-        "ORDER BY t.name").fetchall()
-    return [dict(r) for r in rows]
+        "ORDER BY t.name")]
+    if not rules.codes_known(con.execute("SELECT products FROM tenants WHERE status='active'").fetchall()):
+        log.warning("no product codes known for any customer yet; asking every customer")
+        return rows
+    return [t for t in rows if rules.has_xdr_or_mdr(t["products"])]
 
 
 # -------------------------------------------------------------------- cases --

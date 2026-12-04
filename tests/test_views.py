@@ -4,7 +4,7 @@ from tests.conftest import NOW
 
 def test_cases_table_order_and_window(filled):
     df = views.cases(filled, NOW)
-    assert list(df["Case ID"]) == ["c2", "c1", "c3", "c5", "c6"]   # managed first, open, severity, oldest
+    assert list(df["Case ID"]) == ["c2", "c1", "c6", "c3", "c5"]   # managed first, open, severity, oldest
     assert "c4" not in set(df["Case ID"])                         # closed 20 days ago: left off
     assert set(df[df["Case ID"].isin(["c1", "c2"])]["Group"]) == {"Managed"}
     assert set(df[df["Case ID"] == "c5"]["Group"]) == {"Monitor only"}
@@ -12,7 +12,7 @@ def test_cases_table_order_and_window(filled):
 
 def test_override_and_hide_change_tables(filled):
     db.save_tenant_setting(filled, "t-term-mdr", False, "managed", "tester")
-    db.save_tenant_setting(filled, "t-flex-edr", True, "auto", "tester")
+    db.save_tenant_setting(filled, "t-flex-xdr", True, "auto", "tester")
     df = views.cases(filled, NOW)
     assert set(df[df["Case ID"] == "c5"]["Group"]) == {"Managed"}
     assert "c6" not in set(df["Case ID"])

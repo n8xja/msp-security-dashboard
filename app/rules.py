@@ -37,6 +37,17 @@ def handled_label(managed_by, words=None):
     return {"sophos": w["handled_sophos"], "self": w["handled_self"]}.get(v, v or "-")
 
 
+def has_xdr_or_mdr(products):
+    """True if a tenant's stored product codes (comma separated) include XDR or MDR."""
+    return any(c.strip().upper() in config.COLLECT_PRODUCT_CODES for c in str(products or "").split(","))
+
+
+def codes_known(rows):
+    """False when no tenant has any product codes stored (for example, none could be read yet).
+    Then nobody is left out for lack of XDR or MDR, rather than everybody."""
+    return any((r["products"] or "").strip() for r in rows)
+
+
 def is_managed(auto, override):
     """The admin override wins; 'auto' follows the rule."""
     if override == "managed":

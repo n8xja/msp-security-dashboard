@@ -129,3 +129,20 @@ def test_empty_tenant_list_keeps_customers(con):
             return []
     assert collector.run_job(Empty(), con, "tenants") is False
     assert con.execute("SELECT COUNT(*) FROM tenants WHERE status='gone'").fetchone()[0] == 0
+
+
+def test_only_xdr_or_mdr_customers_are_asked(con):
+    collector.pull_tenants(FakeApi(), con)
+    api = FakeApi()
+    collector.pull_cases(api, con, now=NOW)
+    asked = {c[1] for c in api.calls}
+    assert "t-flex-edr" not in asked and "t-fw-only" not in asked          # EDR only, firewall only
+    assert {"t-flex-mdr", "t-flex-xdr", "t-term-mdr"} <= asked              # Flex and Term alike
+    assert views.left_off(con)["no_xdr"] == 2
+
+
+def test_everyone_asked_when_no_product_codes_known(con):
+    collector.pull_tenants(FakeApi(), con)
+    con.execute("UPDATE tenants SET products=''")
+    assert "t-flex-edr" in {t["id"] for t in collector.tenants_to_collect(con)}
+    assert views.left_off(con)["no_xdr"] == 0

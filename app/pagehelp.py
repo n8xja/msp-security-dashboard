@@ -39,6 +39,7 @@ def cases(w=None):
 
 **What's left out, and why:**
 - Customers an administrator has hidden, and customers that aren't active in your partner account.
+- Customers without XDR or MDR (Flex or Term): Sophos has no cases or detections for them, so they aren't asked.
 - Customers that refused partner access when last asked (listed on the Data status page).
 - Cases closed more than {config.CASES_CLOSED_DAYS} days ago.
 

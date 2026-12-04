@@ -13,6 +13,7 @@ import sys
 from collections import Counter
 
 from . import config
+from .rules import product_codes
 from .sophos import Sophos, SophosError, safe_word
 
 # Field names are printed only if they look like ordinary programming names.
@@ -118,7 +119,8 @@ def pick_tenants(tenants, wanted_id=""):
         return [t for t in tenants if t.get("id") == wanted_id]
 
     def rank(t):
-        return (t.get("status", "active") != "active", t.get("managed") is False,
+        xdr = any(c in config.COLLECT_PRODUCT_CODES for c in product_codes(t))
+        return (t.get("status", "active") != "active", not xdr, t.get("managed") is False,
                 t.get("billingType") != "usage")
     return sorted(tenants, key=rank)[:3]
 

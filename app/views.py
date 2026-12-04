@@ -63,7 +63,17 @@ def _visible_tenants(con):
 
 def left_off(con):
     t = tenant_table(con)
-    return {"hidden": int((~t["Show"]).sum()), "inactive": int((t["Status"] != "active").sum())}
+    return {"hidden": int((~t["Show"]).sum()), "inactive": int((t["Status"] != "active").sum()),
+            "no_xdr": len(without_xdr_or_mdr(con))}
+
+
+def without_xdr_or_mdr(con):
+    """IDs of shown, active customers left out because they have no XDR or MDR."""
+    rows = con.execute("SELECT t.id, t.products FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id "
+                       "WHERE t.status='active' AND COALESCE(s.hidden,0)=0").fetchall()
+    if not rules.codes_known(con.execute("SELECT products FROM tenants WHERE status='active'").fetchall()):
+        return set()
+    return {r["id"] for r in rows if not rules.has_xdr_or_mdr(r["products"])}
 
 
 def cases(con, now=None):
@@ -167,10 +177,13 @@ def has_customer_groups(con):
 
 def skipped_tenants(con):
     rows = []
+    left_out = without_xdr_or_mdr(con)
     for r in con.execute("SELECT p.*, t.name, t.show_as FROM tenant_pull p JOIN tenants t ON t.id = p.tenant_id "
                          "LEFT JOIN tenant_settings s ON s.tenant_id = t.id "
                          "WHERE p.last_status != 'ok' AND t.status='active' AND COALESCE(s.hidden,0)=0"):
         r = dict(r)
+        if r["tenant_id"] in left_out:
+            continue                   # not asked any more: no XDR or MDR
         rows.append({"Customer": rules.tenant_name(r), "What": r["kind"], "Why": r["last_status"],
                      "Last tried": local(r["last_try"]), "Last success": local(r["last_ok"]) or "never"})
     return pd.DataFrame(rows, columns=["Customer", "What", "Why", "Last tried", "Last success"])

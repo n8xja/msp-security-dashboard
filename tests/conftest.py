@@ -46,7 +46,7 @@ CASES = {
                    case("c4", "medium", "resolved", NOW - dt.timedelta(days=30), resolved=NOW - dt.timedelta(days=20))],
     "t-term-mdr": [case("c5", "medium", "actionRequired", NOW - dt.timedelta(days=1),
                         name="=HYPERLINK(\"http://evil\")")],
-    "t-flex-edr": [case("c6", "informational", "new", NOW - dt.timedelta(hours=1), name="<b>bold</b> attempt")],
+    "t-flex-xdr": [case("c6", "informational", "new", NOW - dt.timedelta(hours=1), name="<b>bold</b> attempt")],
 }
 
 
@@ -61,7 +61,7 @@ DETECTIONS = {
     "t-flex-xdr": [detection("d1", 9, NOW - dt.timedelta(hours=1)), detection("d2", 7, NOW - dt.timedelta(hours=2)),
                    detection("d3", 5, NOW - dt.timedelta(hours=3)), detection("d4", 2, NOW - dt.timedelta(hours=4)),
                    detection("d5", 8, NOW - dt.timedelta(days=3))],
-    "t-fw-only": [detection("d6", 10, NOW - dt.timedelta(minutes=30))],
+    "t-term-mdr": [detection("d6", 10, NOW - dt.timedelta(minutes=30))],
 }
 
 

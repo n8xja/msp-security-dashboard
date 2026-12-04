@@ -165,6 +165,7 @@ def page_cases():
         with st.expander("What was left off"):
             st.write(f"- {off['hidden']} customer(s) hidden by an administrator\n"
                      f"- {off['inactive']} customer(s) not active in your partner account\n"
+                     f"- {off['no_xdr']} customer(s) without XDR or MDR (Sophos has no cases for them)\n"
                      f"- Customers Sophos refused: see Data status")
     body()
     footer()
@@ -208,6 +209,7 @@ def page_detections():
             st.write(f"- {total - len(df)} detection(s) hidden by the filters above\n"
                      f"- {off['hidden']} customer(s) hidden by an administrator\n"
                      f"- {off['inactive']} customer(s) not active in your partner account\n"
+                     f"- {off['no_xdr']} customer(s) without XDR or MDR (Sophos has no detections for them)\n"
                      "- User names, command lines and locations (kept on the server, not shown)")
     body()
     footer()

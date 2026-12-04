@@ -107,6 +107,9 @@ MANAGED_PRODUCT_CODES = [c.upper() for c in _list(
     "MANAGED_PRODUCT_CODES",
     "XDR-MSP,SVRXDR-MSP,CIXAMTR-ADV-MSP,SVRCIXAMTR-ADV-MSP,CIXAMTR-STD-MSP,SVRCIXAMTR-STD-MSP,"
     "MDR-BUNDLE-MSP,SVRMDR-BUNDLE-MSP")]
+# Cases and detections exist only for customers with XDR or MDR (Flex or Term alike);
+# others are not asked at all. Same codes as the Managed rule unless set.
+COLLECT_PRODUCT_CODES = [c.upper() for c in _list("COLLECT_PRODUCT_CODES", "")] or list(MANAGED_PRODUCT_CODES)
 LABEL_MANAGED = _env("LABEL_MANAGED", "Managed")
 # Who works a case ("Handled by" on the Cases page): Sophos's MDR team, or your own team
 LABEL_HANDLED_SOPHOS = _env("LABEL_HANDLED_SOPHOS", "Sophos")[:40] or "Sophos"
