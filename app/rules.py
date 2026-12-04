@@ -30,6 +30,12 @@ def auto_managed(tenant):
     return any(c in config.MANAGED_PRODUCT_CODES for c in product_codes(tenant))
 
 
+def handled_label(managed_by):
+    """Sophos's case field managedBy ('sophos' or 'self') as the words set in .env."""
+    v = str(managed_by or "").lower()
+    return {"sophos": config.LABEL_HANDLED_SOPHOS, "self": config.LABEL_HANDLED_SELF}.get(v, v or "-")
+
+
 def is_managed(auto, override):
     """The admin override wins; 'auto' follows the rule."""
     if override == "managed":

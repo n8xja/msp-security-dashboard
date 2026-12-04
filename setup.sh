@@ -133,6 +133,13 @@ answer="${answer:-${old:-MSP Security Dashboard}}"
 answer="${answer//[^A-Za-z0-9 .&()-]/}"
 set_value BRAND_NAME "${answer:0:60}"
 
+# 5b. The word for cases Sophos's MDR team works
+old=$(current LABEL_HANDLED_SOPHOS)
+read -r -p "5b. On the Cases page, the name for cases worked by Sophos MDR [${old:-Sophos}]: " answer
+answer="${answer:-${old:-Sophos}}"
+answer="${answer//[^A-Za-z0-9 .&()-]/}"
+set_value LABEL_HANDLED_SOPHOS "${answer:0:40}"
+
 # 6. Server name (for the certificate)
 old=$(current SERVER_NAME)
 [ "$old" = "security-dashboard" ] && old=""

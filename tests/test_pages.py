@@ -143,3 +143,14 @@ def test_customer_group_filter_appears_only_with_groups(app_env, monkeypatch):
     at.multiselect(key="case_cgroup").set_value(["Contoso Group"]).run()
     df = at.dataframe[0].value
     assert set(df["Customer group"]) == {"Contoso Group"} and "c2" in set(df["Case ID"])
+
+
+def test_cases_start_with_sophos_handled_only_and_label_is_configurable(app_env, monkeypatch):
+    monkeypatch.setattr(config, "LABEL_HANDLED_SOPHOS", "Alpha Secure SOC")
+    app_env.execute("UPDATE cases SET managed_by='self' WHERE id='c1'")
+    app_env.commit()
+    at = run(monkeypatch=monkeypatch)
+    df = at.dataframe[0].value
+    assert "c1" not in set(df["Case ID"]) and set(df["Handled by"]) == {"Alpha Secure SOC"}
+    at.multiselect(key="case_handled").set_value([]).run()
+    assert "c1" in set(at.dataframe[0].value["Case ID"])

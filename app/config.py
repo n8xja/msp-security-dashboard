@@ -108,6 +108,13 @@ MANAGED_PRODUCT_CODES = [c.upper() for c in _list(
     "XDR-MSP,SVRXDR-MSP,CIXAMTR-ADV-MSP,SVRCIXAMTR-ADV-MSP,CIXAMTR-STD-MSP,SVRCIXAMTR-STD-MSP,"
     "MDR-BUNDLE-MSP,SVRMDR-BUNDLE-MSP")]
 LABEL_MANAGED = _env("LABEL_MANAGED", "Managed")
+# Who works a case ("Handled by" on the Cases page): Sophos's MDR team, or your own team
+LABEL_HANDLED_SOPHOS = _env("LABEL_HANDLED_SOPHOS", "Sophos")[:40] or "Sophos"
+LABEL_HANDLED_SELF = _env("LABEL_HANDLED_SELF", "Self")[:40] or "Self"
+CASES_DEFAULT_HANDLED_BY = _env("CASES_DEFAULT_HANDLED_BY", "sophos").lower()
+if CASES_DEFAULT_HANDLED_BY not in ("sophos", "self", "all"):
+    PROBLEMS.append(f"CASES_DEFAULT_HANDLED_BY={CASES_DEFAULT_HANDLED_BY} must be sophos, self or all; using sophos.")
+    CASES_DEFAULT_HANDLED_BY = "sophos"
 LABEL_MONITOR = _env("LABEL_MONITOR", "Monitor only")
 
 # ------------------------------------------------------------ who can view --

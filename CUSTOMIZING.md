@@ -66,6 +66,9 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 | `MANAGED_PRODUCT_CODES` | `XDR-MSP,SVRXDR-MSP,CIXAMTR-ADV-MSP,SVRCIXAMTR-ADV-MSP,CIXAMTR-STD-MSP,SVRCIXAMTR-STD-MSP,MDR-BUNDLE-MSP,SVRMDR-BUNDLE-MSP` | A customer billed through MSP Flex with any of these product codes counts as Managed. Find codes with `bash show-tenant.sh NAME`. |
 | `LABEL_MANAGED` | `Managed` | The word shown for managed customers. |
 | `LABEL_MONITOR` | `Monitor only` | The word shown for everyone else. |
+| `LABEL_HANDLED_SOPHOS` | `Sophos` | On the Cases page, the "Handled by" word for cases Sophos's MDR team works, for example `Alpha Secure SOC`. Asked by setup.sh. |
+| `LABEL_HANDLED_SELF` | `Self` | The "Handled by" word for cases your own team works. |
+| `CASES_DEFAULT_HANDLED_BY` | `sophos` | Which cases the Cases page shows at first: `sophos`, `self` or `all`. The Handled by filter on the page changes it. |
 
 ## Sign-in
 

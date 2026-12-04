@@ -15,13 +15,20 @@ def managed_rule():
             "customer; the Admin page shows both the automatic result and the override.")
 
 
+def _handled_default():
+    return {"sophos": f'The page starts with only "{config.LABEL_HANDLED_SOPHOS}" cases; clear the Handled by filter to see all.',
+            "self": f'The page starts with only "{config.LABEL_HANDLED_SELF}" cases; clear the Handled by filter to see all.',
+            "all": ""}[config.CASES_DEFAULT_HANDLED_BY]
+
+
 def cases():
     return f"""
 **Where it comes from:** Sophos Central cases for each customer, pulled every {config.CASES_EVERY_MINUTES} minutes.
 
 **What's included:** every open case, and cases closed in the last {config.CASES_CLOSED_DAYS} days
 (closed means status: {', '.join(config.CASE_CLOSED_STATUSES)}). Most severe first, then oldest first.
-"Handled by" shows whether Sophos MDR (sophos) or your own team (self) works the case.
+"Handled by" shows whether Sophos's MDR team ("{config.LABEL_HANDLED_SOPHOS}") or your own team
+("{config.LABEL_HANDLED_SELF}") works the case. {_handled_default()}
 
 **What's left out, and why:**
 - Customers an administrator has hidden, and customers that aren't active in your partner account.

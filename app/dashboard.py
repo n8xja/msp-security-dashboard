@@ -113,12 +113,19 @@ def page_cases():
     groups = c2.multiselect("Group", [config.LABEL_MANAGED, config.LABEL_MONITOR], key="case_group")
     sevs = c3.multiselect("Severity", config.SEVERITIES, key="case_sev")
     show_closed = c4.checkbox(f"Show closed in the last {config.CASES_CLOSED_DAYS} days", key="case_closed")
+    handled_default = {"sophos": [config.LABEL_HANDLED_SOPHOS], "self": [config.LABEL_HANDLED_SELF],
+                       "all": []}[config.CASES_DEFAULT_HANDLED_BY]
+    handled = st.multiselect("Handled by", [config.LABEL_HANDLED_SOPHOS, config.LABEL_HANDLED_SELF],
+                             default=handled_default, key="case_handled",
+                             help="Who works the case. Clear it to see every case.")
 
     @st.fragment(run_every=refresh_every())
     def body():
         still_allowed()
         last_pulled(["cases"])
         df = views.cases(con())
+        if handled:
+            df = df[df["Handled by"].isin(handled)]
         open_df = df[df["Open"]]
         m = st.columns(4)
         m[0].metric("Open cases", len(open_df))

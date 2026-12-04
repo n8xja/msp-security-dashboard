@@ -77,7 +77,7 @@ def cases(con, now=None):
             "Customer": t["Customer"], "Customer group": t["Customer group"],
             "Group": rules.managed_label(t["managed"]),
             "Severity": rules.case_severity(r["severity"]), "Case": r["name"], "Status": r["status"],
-            "Open": is_open, "Handled by": r["managed_by"], "Assignee": r["assignee"] or "",
+            "Open": is_open, "Handled by": rules.handled_label(r["managed_by"]), "Assignee": r["assignee"] or "",
             "Escalated": "Yes" if r["escalated"] else "", "Detections": r["detection_count"],
             "Opened": local(r["created_at"]), "Updated": local(r["updated_at"]),
             "Age": rules.age_text(r["created_at"], now) if is_open else "",
