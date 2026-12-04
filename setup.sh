@@ -158,6 +158,52 @@ while true; do
   echo "   That doesn't look like addresses. Example: 10.0.20.0/24,10.0.30.15"
 done
 
+# 8. Where the customer list comes from
+old=$(current TENANT_SOURCE)
+echo "8. Customer list: does this server also run the MSP Partner Console with its Tenant API on?"
+echo "   If yes, the dashboard reads the customer list from it instead of from Sophos."
+# Suggest yes when the console is found next to this project, or was chosen before
+default="n"
+if [ "$old" = "console" ] || [ -f "$HOME/msp-partner-console/api-certs/api-ca.crt" ]; then default="y"; fi
+read -r -p "   Use the Partner Console? [${default^^}/$([ "$default" = y ] && echo n || echo y)] " answer
+answer="${answer:-$default}"
+if [[ "$answer" =~ ^[Yy] ]]; then
+  old=$(current PARTNER_CONSOLE_DIR)
+  default="${old:-$HOME/msp-partner-console}"
+  while true; do
+    read -r -p "   The Partner Console's folder [$default] (or n to use Sophos instead): " answer
+    answer="${answer:-$default}"
+    if [[ "$answer" =~ ^[Nn]$ ]]; then break; fi
+    if [[ "$answer" =~ ^/[A-Za-z0-9._/-]{1,250}$ ]] && [ -f "$answer/api-certs/api-ca.crt" ]; then break; fi
+    echo "   No api-certs/api-ca.crt there. Check the folder, and that TENANT_API_ENABLED=true in the"
+    echo "   console's .env and it has been restarted (bash start.sh in the console's folder)."
+  done
+fi
+if [[ "$answer" =~ ^/ ]] && [ -f "$answer/api-certs/api-ca.crt" ]; then
+  perm=$(stat -c %A "$answer/api-certs/api-ca.crt")
+  if [ "${perm:7:1}" != "r" ]; then
+    echo "   Note: making api-ca.crt readable by the dashboard (it is a public certificate, no secret)."
+    sudo chmod a+r "$answer/api-certs/api-ca.crt"
+  fi
+  set_value PARTNER_CONSOLE_DIR "$answer"
+  old=$(current TENANT_API_KEY)
+  echo "   In the console's folder, make a key for this dashboard (once):"
+  echo "       bash add-api-client.sh add security-dashboard"
+  while true; do
+    read -r -s -p "   Paste that key (nothing shows while you paste)${old:+ [keep current]}: " answer
+    echo
+    answer="${answer//[[:space:]]/}"
+    if [ -z "$answer" ] && [ -n "$old" ]; then break; fi
+    if [[ "$answer" =~ ^mpc_[A-Za-z0-9_-]{8,200}$ ]]; then set_value TENANT_API_KEY "$answer"; echo "   Key saved."; break; fi
+    echo "   That doesn't look like a Partner Console key (it starts with mpc_)."
+  done
+  set_value TENANT_SOURCE console
+  set_value COMPOSE_FILE "docker-compose.yml:docker-compose.console.yml"
+else
+  set_value TENANT_SOURCE sophos
+  set_value COMPOSE_FILE "docker-compose.yml"
+fi
+
 echo
 echo "Settings saved in .env (only you can read it)."
 echo

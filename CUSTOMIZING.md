@@ -13,11 +13,6 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 
 | Setting | Default | What it does |
 |---|---|---|
-
-## Create it in Sophos Central Partner with a read-only role
-
-| Setting | Default | What it does |
-|---|---|---|
 | `SOPHOS_CLIENT_ID` | `paste-the-client-id-here` | Your read-only Sophos Central Partner API client ID. Asked by setup.sh. |
 | `SOPHOS_CLIENT_SECRET` | `paste-the-client-secret-here` | Its secret. Only the collector and the probe receive it; screens show it only as set or missing. Asked by setup.sh. |
 | `SOPHOS_CREDENTIAL_CREATED` | (empty) | The date the key was made (YYYY-MM-DD). Sophos keys last 36 months; the Setup page warns you before then. |
@@ -27,16 +22,22 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 
 | Setting | Default | What it does |
 |---|---|---|
-
-## The server's name as people type it, e.g. dashboard.example.local.
-
-| Setting | Default | What it does |
-|---|---|---|
 | `SERVER_NAME` | `security-dashboard` | The server's name as people type it; used in the self-signed certificate. |
 | `HTTPS_PORT` | `443` | The secure web port. |
 | `HTTP_PORT` | `80` | The plain web port; it only redirects to HTTPS. |
 | `LISTEN_ADDRESS` | (empty) | Optional: listen on only this one of the server's addresses. |
 | `VIEWER_NETWORKS` | (empty) | Addresses or ranges (comma separated) that may view the dashboard pages without signing in, e.g. a wallboard. Empty means everyone signs in. Admin pages always need sign-in and an authenticator code. Never list Docker's own 172.16.0.0/12 addresses. |
+
+## Where the customer list comes from
+
+| Setting | Default | What it does |
+|---|---|---|
+| `TENANT_SOURCE` | `sophos` (setup.sh suggests `console` when it finds the Partner Console) | `console` reads the customer list from the MSP Partner Console's Tenant API on this server, with no Sophos calls for it; `sophos` reads it from Sophos. Asked by setup.sh. |
+| `PARTNER_CONSOLE_DIR` | (empty) | The Partner Console's folder, for example `/home/you/msp-partner-console`. Its public certificate `api-certs/api-ca.crt` is given to the collector. Asked by setup.sh. |
+| `TENANT_API_KEY` | (empty) | This dashboard's key for the Tenant API (starts with `mpc_`), made with `bash add-api-client.sh add security-dashboard` in the console's folder. Only the collector receives it. Asked by setup.sh. If the console replaces its certificate, run `bash start.sh` here afterwards. |
+| `TENANT_API_URL` | `https://partner-console-api:8443` | The Tenant API's address on the private network. Change only if the console's `.env` sets `TENANT_API_HOSTNAME`. |
+| `TENANT_API_NETWORK` | `partner-api` | The console's private network. Change only if the console's `.env` sets it differently. |
+| `COMPOSE_FILE` | `docker-compose.yml` | Set by setup.sh: adds `docker-compose.console.yml` when the console is used. Don't change by hand. |
 
 ## How often data is pulled from Sophos
 
@@ -51,11 +52,6 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 
 | Setting | Default | What it does |
 |---|---|---|
-
-## Closed cases stay on the Open cases page for this many days
-
-| Setting | Default | What it does |
-|---|---|---|
 | `CASES_CLOSED_DAYS` | `7` | How many days closed cases stay on the Open cases page (when 'Show closed' is ticked). |
 | `CASE_CLOSED_STATUSES` | `resolved,closed` | Sophos case statuses that count as closed; all others count as open. |
 | `DETECTIONS_DAYS` | `1` | How many days of detections are pulled and shown. |
@@ -64,11 +60,6 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 | `RETENTION_DAYS` | `90` | Cases and detections older than this are deleted. Open cases are always kept. |
 
 ## Managed or monitor only
-
-| Setting | Default | What it does |
-|---|---|---|
-
-## A Flex
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -106,11 +97,6 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 | `TZ` | `UTC` | Time zone for times on screen, like America/New_York. Asked by setup.sh. |
 
 ## API probe
-
-| Setting | Default | What it does |
-|---|---|---|
-
-## Leave empty and the probe picks an active Flex tenant. Or paste a tenant ID.
 
 | Setting | Default | What it does |
 |---|---|---|

@@ -1,0 +1,110 @@
+{
+ "_comment": "MADE-UP sample data for building and testing tools against the Tenant API. Same format as the file the console's collector writes (api-data/tenants.json). No real customers. productCodes added here for the dashboard's tests.",
+ "exportedAt": "2026-12-03T06:11:41",
+ "lastCollection": {
+  "startedAt": "2026-12-03T06:00:02",
+  "finishedAt": "2026-12-03T06:11:40",
+  "status": "ok"
+ },
+ "lastSuccessfulCollection": "2026-12-03T06:11:40",
+ "tenants": [
+  {
+   "id": "0b1e6a52-7d1c-4c55-9a0e-1f0a3c2b9d01",
+   "name": "Contoso Group East",
+   "displayName": "Contoso Group - East",
+   "billingType": "usage",
+   "dataRegion": "us03",
+   "apiHost": "https://api-us03.central.sophos.com",
+   "active": true,
+   "readable": true,
+   "firstSeen": "2024-04-02",
+   "lastSeen": "2026-12-03",
+   "productCodes": [
+    "XDR-MSP",
+    "SVRXDR-MSP"
+   ]
+  },
+  {
+   "id": "0b1e6a52-7d1c-4c55-9a0e-1f0a3c2b9d02",
+   "name": "Contoso Group West",
+   "displayName": "Contoso Group - West",
+   "billingType": "usage",
+   "dataRegion": "us01",
+   "apiHost": "https://api-us01.central.sophos.com",
+   "active": true,
+   "readable": true,
+   "firstSeen": "2024-04-02",
+   "lastSeen": "2026-12-03",
+   "productCodes": [
+    "EDR-MSP"
+   ]
+  },
+  {
+   "id": "0b1e6a52-7d1c-4c55-9a0e-1f0a3c2b9d03",
+   "name": "Fabrikam",
+   "displayName": "Fabrikam Inc",
+   "billingType": "term",
+   "dataRegion": "us03",
+   "apiHost": "https://api-us03.central.sophos.com",
+   "active": true,
+   "readable": true,
+   "firstSeen": "2023-11-20",
+   "lastSeen": "2026-12-03",
+   "productCodes": [
+    "MDR-BUNDLE-MSP"
+   ]
+  },
+  {
+   "id": "0b1e6a52-7d1c-4c55-9a0e-1f0a3c2b9d04",
+   "name": "Northwind Traders",
+   "displayName": "Northwind Traders",
+   "billingType": "usage",
+   "dataRegion": "us03",
+   "apiHost": "https://api-us03.central.sophos.com",
+   "active": true,
+   "readable": true,
+   "firstSeen": "2025-02-14",
+   "lastSeen": "2026-12-03",
+   "productCodes": []
+  },
+  {
+   "id": "0b1e6a52-7d1c-4c55-9a0e-1f0a3c2b9d05",
+   "name": "Tailspin Toys",
+   "displayName": "Tailspin Toys",
+   "billingType": "trial",
+   "dataRegion": "us03",
+   "apiHost": "https://api-us03.central.sophos.com",
+   "active": true,
+   "readable": true,
+   "firstSeen": "2026-11-28",
+   "lastSeen": "2026-12-03",
+   "productCodes": []
+  },
+  {
+   "id": "0b1e6a52-7d1c-4c55-9a0e-1f0a3c2b9d06",
+   "name": "Wide World Importers",
+   "displayName": "Wide World Importers",
+   "billingType": "usage",
+   "dataRegion": "us03",
+   "apiHost": "https://api-us03.central.sophos.com",
+   "active": true,
+   "readable": false,
+   "firstSeen": "2024-08-09",
+   "lastSeen": "2026-12-03",
+   "productCodes": []
+  },
+  {
+   "id": "0b1e6a52-7d1c-4c55-9a0e-1f0a3c2b9d07",
+   "name": "Adventure Works",
+   "displayName": "Adventure Works",
+   "billingType": "usage",
+   "dataRegion": "us03",
+   "apiHost": "https://api-us03.central.sophos.com",
+   "active": false,
+   "readable": null,
+   "firstSeen": "2023-06-01",
+   "lastSeen": "2026-09-15",
+   "productCodes": []
+  }
+ ]
+}

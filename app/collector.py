@@ -19,6 +19,7 @@ import time
 
 from . import config, db, rules
 from .sophos import Sophos, SophosError
+from .tenantapi import TenantApi, TenantApiError
 
 log = logging.getLogger("collector")
 UTC = dt.timezone.utc
@@ -52,6 +53,17 @@ def _int(v):
 
 # ------------------------------------------------------------------ tenants --
 def pull_tenants(api, con):
+    """The customer list, from the Partner Console (TENANT_SOURCE=console) or from Sophos."""
+    if config.TENANT_SOURCE == "console":
+        return pull_tenants_from_console(console_api(), con, sophos=api)
+    return pull_tenants_from_sophos(api, con)
+
+
+def console_api():
+    return TenantApi()
+
+
+def pull_tenants_from_sophos(api, con):
     tenants = api.tenants()
     if not tenants:
         # Almost certainly a Sophos glitch: don't mark every customer as gone.
@@ -63,11 +75,11 @@ def pull_tenants(api, con):
         codes = rules.product_codes(t)
         con.execute(
             "INSERT INTO tenants (id, name, show_as, billing_type, status, data_region, api_host, products, "
-            "auto_managed, first_seen, last_seen, raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+            "auto_managed, first_seen, last_seen, raw, readable, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,'sophos') "
             "ON CONFLICT(id) DO UPDATE SET name=excluded.name, show_as=excluded.show_as, "
             "billing_type=excluded.billing_type, status=excluded.status, data_region=excluded.data_region, "
             "api_host=excluded.api_host, products=excluded.products, auto_managed=excluded.auto_managed, "
-            "last_seen=excluded.last_seen, raw=excluded.raw",
+            "last_seen=excluded.last_seen, raw=excluded.raw, readable=NULL, customer_group=NULL, source='sophos'",
             (str(t["id"]), rules.norm(_s(t.get("name"))), rules.norm(_s(t.get("showAs"))), _s(t.get("billingType")),
              _s(t.get("status")) or "active", _s(t.get("dataRegion")), _s(t.get("apiHost")), ",".join(codes),
              1 if rules.auto_managed(t) else 0, seen, seen, _j(t)))
@@ -78,11 +90,89 @@ def pull_tenants(api, con):
     return len(tenants), 0
 
 
+REFUSED = "Sophos refuses access (Partner Console)"
+
+
+def _sophos_codes(api):
+    """{tenant id: product codes} from Sophos's partner tenant list (about 2 calls), or None."""
+    if api is None:
+        return None
+    try:
+        return {str(t["id"]): rules.product_codes(t) for t in api.tenants() if isinstance(t, dict) and t.get("id")}
+    except SophosError as e:
+        log.warning("product codes from Sophos not available: %s", e)
+        return None
+
+
+def pull_tenants_from_console(tapi, con, sophos=None):
+    """Reads the Partner Console's Tenant API. On any problem (stale, unreachable, empty)
+    it raises, and the list already stored is kept as it is.
+
+    Product codes come from the console's productCodes field. A console that doesn't
+    send it yet: the codes are read from Sophos's partner tenant list instead (about 2
+    calls), and if that fails too, each customer keeps the Managed status it had."""
+    tenants, status = tapi.tenants()
+    if not tenants:
+        raise TenantApiError("The Partner Console returned no customers; kept the previous list")
+    from_sophos = None
+    if any(not isinstance(t.get("productCodes"), list) for t in tenants):
+        from_sophos = _sophos_codes(sophos)
+    seen = db.now()
+    without_codes = used_sophos = 0
+    for t in tenants:
+        tid = t["id"]
+        billing = _s(t.get("billingType"))
+        codes_raw = t.get("productCodes")
+        has_codes = isinstance(codes_raw, list)
+        if not has_codes and from_sophos is not None and tid in from_sophos:
+            codes_raw, has_codes = from_sophos[tid], True
+            used_sophos += 1
+        if not has_codes:
+            without_codes += 1
+        codes = rules.product_codes({"products": [{"code": c} for c in codes_raw if isinstance(c, str)]}) \
+            if has_codes else []
+        readable = t.get("readable")
+        values = {
+            "id": tid, "name": rules.norm(_s(t.get("name"))), "show_as": rules.norm(_s(t.get("displayName"))),
+            "billing_type": billing, "status": "active" if t.get("active") is True else "gone",
+            "data_region": _s(t.get("dataRegion")), "api_host": _s(t.get("apiHost")),
+            "products": ",".join(codes),
+            "auto_managed": 1 if rules.auto_managed({"billingType": billing,
+                                                     "products": [{"code": c} for c in codes]}) else 0,
+            "first_seen": seen, "last_seen": seen, "raw": _j(t),
+            "readable": None if readable is None else (1 if readable is True else 0),
+            "customer_group": rules.norm(_s(t.get("group"))) or None, "source": "console",
+        }
+        update = [k for k in values if k not in ("id", "first_seen")]
+        if not has_codes:
+            # The console doesn't send product codes yet: keep the Managed status we already had.
+            update = [k for k in update if k not in ("products", "auto_managed")]
+        cols = ", ".join(values)
+        con.execute(f"INSERT INTO tenants ({cols}) VALUES ({','.join('?' * len(values))}) "     # fixed column names
+                    f"ON CONFLICT(id) DO UPDATE SET {', '.join(f'{k}=excluded.{k}' for k in update)}",
+                    tuple(values.values()))
+        if values["readable"] == 0 and values["status"] == "active":
+            for kind in ("cases", "detections"):
+                db.set_tenant_pull(con, tid, kind, False, REFUSED)
+    con.execute("UPDATE tenants SET status='gone' WHERE last_seen < ?", (seen,))
+    con.commit()
+    collected = status.get("lastSuccessfulCollection")
+    note = "from Partner Console" + (f" (its list collected {collected[:16].replace('T', ' ')})"
+                                     if isinstance(collected, str) and rules.parse_time(collected) else "")
+    if used_sophos:
+        note += f"; product codes for {used_sophos} read from Sophos (the console doesn't send them yet)"
+    if without_codes:
+        note += f"; {without_codes} without product codes, so their Managed status was kept"
+    return len(tenants), 0, note
+
+
 def tenants_to_collect(con):
-    """Active tenants seen in the last tenant pull and not hidden by an admin."""
+    """Active tenants seen in the last tenant pull, not hidden by an admin, and not
+    refused by Sophos (per the Partner Console). Refused ones would only fail every pull."""
     rows = con.execute(
         "SELECT t.* FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id "
-        "WHERE t.status = 'active' AND COALESCE(s.hidden, 0) = 0 ORDER BY t.name").fetchall()
+        "WHERE t.status = 'active' AND COALESCE(s.hidden, 0) = 0 AND COALESCE(t.readable, 1) = 1 "
+        "ORDER BY t.name").fetchall()
     return [dict(r) for r in rows]
 
 
@@ -220,8 +310,8 @@ def run_job(api, con, kind, requested_by=None):
     pull_id = db.start_pull(con, kind, requested_by)
     log.info("pull %s started%s", kind, f" (asked for by {requested_by})" if requested_by else "")
     try:
-        done, skipped = JOBS[kind](api, con)
-    except SophosError as e:
+        done, skipped, *note = JOBS[kind](api, con)
+    except (SophosError, TenantApiError) as e:
         db.finish_pull(con, pull_id, False, 0, 0, str(e))
         log.error("pull %s failed: %s", kind, e)
         return False
@@ -229,7 +319,7 @@ def run_job(api, con, kind, requested_by=None):
         db.finish_pull(con, pull_id, False, 0, 0, f"Unexpected error ({type(e).__name__})")
         log.exception("pull %s failed unexpectedly", kind)
         return False
-    msg = f"{done} tenants pulled" + (f", {skipped} skipped" if skipped else "")
+    msg = f"{done} tenants pulled" + (f", {skipped} skipped" if skipped else "") + (f" {note[0]}" if note else "")
     db.finish_pull(con, pull_id, True, done, skipped, msg)
     log.info("pull %s finished: %s", kind, msg)
     return True

@@ -1,0 +1,28 @@
+# Add-on used only when the customer list comes from the MSP Partner Console
+# (TENANT_SOURCE=console). setup.sh turns it on by setting, in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.console.yml
+#
+# Only the collector joins the console's private "partner-api" network and
+# gets the console's public certificate. The web page never can reach it.
+services:
+  collector:
+    environment:
+      TENANT_API_CA: /certs/api-ca.crt
+    volumes:
+      # The console's public certificate. If the console replaces it, restart this
+      # dashboard (bash start.sh) so the collector sees the new file.
+      - type: bind
+        source: ${PARTNER_CONSOLE_DIR:?Run bash setup.sh: PARTNER_CONSOLE_DIR is not set}/api-certs/api-ca.crt
+        target: /certs/api-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false     # never create a stand-in folder in the console's files
+          selinux: z
+    networks:
+      - default          # to reach Sophos on the internet
+      - partner-api      # to reach the Partner Console's Tenant API
+
+networks:
+  partner-api:
+    external: true
+    name: ${TENANT_API_NETWORK:-partner-api}

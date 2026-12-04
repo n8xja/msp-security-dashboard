@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS tenants (
     products TEXT,                 -- comma-separated product codes
     auto_managed INTEGER,          -- 1 if the Managed rule matches
     first_seen TEXT, last_seen TEXT,
-    raw TEXT
+    raw TEXT,
+    readable INTEGER,              -- 0 if Sophos refuses access (Partner Console's readable flag)
+    customer_group TEXT,           -- the Partner Console's group, or NULL
+    source TEXT                    -- console | sophos
 );
 CREATE TABLE IF NOT EXISTS tenant_settings (
     tenant_id TEXT PRIMARY KEY,
@@ -74,7 +77,20 @@ def connect(path=None):
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA busy_timeout=30000")
     con.executescript(SCHEMA)
+    _migrate(con)
     return con
+
+
+# Columns added after the first release: (table, column, type)
+_ADDED = [("tenants", "readable", "INTEGER"), ("tenants", "customer_group", "TEXT"), ("tenants", "source", "TEXT")]
+
+
+def _migrate(con):
+    for table, column, kind in _ADDED:
+        have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        if column not in have:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")   # fixed names above, never user input
+    con.commit()
 
 
 # ------------------------------------------------------------ pull requests --

@@ -20,6 +20,7 @@ Every page has an **About this page** box saying what's included and, as importa
 
 - **Managed** = billed through MSP Flex (`billingType` usage) **and** holding one of `MANAGED_PRODUCT_CODES` (XDR and MDR codes by default; EDR alone doesn't count). An administrator can override any customer.
 - **Pulls:** cases every 5 minutes (only cases changed since the last pull), detections every 15 minutes, tenant list every 24 hours. All three can be changed, and administrators can pull now.
+- **Customer list from your Partner Console (optional):** if the server also runs the [MSP Partner Console](https://github.com/n8xja/msp-partner-console) with its Tenant API on, the customer list and customer groups come from it instead of Sophos, over a private Docker network. Product codes for the Managed rule come from the console too once it sends them; until then they are read from Sophos (about 2 calls a day). Customers Sophos refuses are skipped, and a **Customer group** filter appears on the pages. `bash setup.sh` asks.
 - **Who can look:** everyone must sign in, unless they're on an address listed in `VIEWER_NETWORKS` (for example a wallboard). Admin pages always need sign-in **and** an authenticator code.
 - **Hidden** and inactive customers are never pulled. Customers that refuse partner access are skipped, named on Data status, and tried again next time.
 
@@ -49,7 +50,7 @@ Every setting and the branding options are in **[CUSTOMIZING.md](CUSTOMIZING.md)
 | `web` | Streamlit dashboard. Reads the database; writes only admin settings and pull requests. Has no Sophos secret. |
 | `proxy` | nginx. HTTPS only (TLS 1.2/1.3), self-signed certificate made on first start and replaceable with your own CA's, security headers, rate limits. Port 80 only redirects. |
 
-Sophos APIs used (read-only): `whoami/v1`, `partner/v1/tenants`, `cases/v1/cases` and `detections/v1/queries/detections` (per tenant, on the tenant's regional host). Sophos marks the classic Cases and Detections REST APIs as deprecated; all Sophos calls live in `app/sophos.py` so they can move to Sophos's newer API.
+Sophos APIs used (read-only): `whoami/v1`, `partner/v1/tenants` (unless the Partner Console provides the list), `cases/v1/cases` and `detections/v1/queries/detections` (per tenant, on the tenant's regional host). Sophos marks the classic Cases and Detections REST APIs as deprecated; all Sophos calls live in `app/sophos.py` so they can move to Sophos's newer API.
 
 ## Running the tests
 

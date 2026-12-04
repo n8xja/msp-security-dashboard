@@ -17,7 +17,9 @@ We welcome good-faith security research on your own installation. We won't take 
 ```
 browsers ──HTTPS──▶ proxy (nginx) ──▶ web (Streamlit) ──reads──▶ data/ (SQLite, users, audit)
                                                                     ▲
-                     Sophos Central ◀──HTTPS, read-only── collector ┘  (only container with the Sophos secret)
+                     Sophos Central ◀──HTTPS, read-only── collector ┘  (only container with the Sophos secret
+                                                            │                and the Tenant API key)
+             Partner Console Tenant API ◀──HTTPS, read-only─┘  (optional; private "partner-api" Docker network)
 ```
 
 | Threat | Defence |
@@ -27,6 +29,7 @@ browsers ──HTTPS──▶ proxy (nginx) ──▶ web (Streamlit) ──read
 | Lost phone | Ten one-time recovery codes, stored salted and slow-hashed (PBKDF2); `add-user.sh --reset-mfa` on the server. Every MFA change is audited. |
 | Malicious text in Sophos data (from an attacker-named file, host or case) | Never rendered as HTML; shown as plain table text. The only CSV export is the page's Download CSV button, which prefixes every cell starting with `= + - @`, tab or CR with an apostrophe (tables' own export buttons are switched off). Terminal tools strip control characters. |
 | SQL injection, path traversal, shell injection | Parameterised queries only; one safe helper for branding files; scripts never build commands from data; `setup.sh` validates every answer and writes `.env` without shell interpretation. |
+| A fake or compromised Tenant API (TENANT_SOURCE=console) | Only the collector joins the console's private network. HTTPS is required, trusting only the console's own `api-ca.crt`; certificate checking is never switched off, and plain http is refused except to this computer. The key (`TENANT_API_KEY`) is blanked for the web, tools and probe containers, and never logged or shown. Everything from the API is treated as untrusted text: tenant IDs are checked, the Sophos host for each tenant is still checked against `https://api-*.central.sophos.com` before the Sophos token is sent, and unknown fields are ignored. A stale or failed list is refused and the previous list kept. |
 | Sophos secret leaks | Only in `.env` (mode 600) and the collector/probe containers; the web container gets it blanked. Shown only as "set" or "missing". Error messages never echo Sophos response bodies. The secret is only sent to `id.sophos.com`, and the token only to `api.central.sophos.com` and `https://api-*.central.sophos.com` hosts. |
 | Quiet admin changes | Hash-chained audit log (`data/audit.log`, mode 600); `bash audit.sh verify` finds an edited or deleted line in the middle. Entries made by the web and collector containers are also printed to their container logs, a second copy outside `data/` (changes made with `add-user.sh` are printed on the admin's screen instead). |
 | Outdated software | Pinned dependencies, Dependabot, base images rebuilt with `--pull` by `bash update.sh`. |
@@ -53,4 +56,5 @@ browsers ──HTTPS──▶ proxy (nginx) ──▶ web (Streamlit) ──read
 - **Lockout can be used against you.** Anyone who can reach the sign-in page and knows a user name can lock that name out for `SIGNIN_LOCKOUT_MINUTES` by guessing wrongly. That's the price of stopping password guessing; an administrator can still sign in from the server with `add-user.sh` if needed. Refusals are written to the audit log at most once a minute per name and address (or per address, once an address is over its limit), and container logs are capped at 30 MB each, so this can't fill the disk.
 - **Visitor addresses through Docker.** nginx listens on IPv4. Visitors over IPv6, or connecting from the server itself, reach it through Docker's proxy and appear with a Docker address (172.16.0.0/12). They share one sign-in throttle, and must never be put in `VIEWER_NETWORKS`; the Setup page warns if they are.
 - **Firewall.** Ports that Docker publishes bypass ufw rules on Ubuntu (firewalld on Rocky handles them). Limit who can reach the server with your network firewall, or set `LISTEN_ADDRESS`.
+- **The Partner Console decides who is collected** when `TENANT_SOURCE=console`. Anyone who controls the console (or its tenant file) can hide customers from this dashboard or mark them unreadable, or change their Managed status through product codes. It can't make the dashboard send the Sophos token anywhere but Sophos. Other containers on the `partner-api` network can reach this dashboard's collector, which listens on no port.
 - **Single sign-on** (Microsoft Entra ID) is planned, not built; local sign-in with MFA is used until then.

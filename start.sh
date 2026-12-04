@@ -14,6 +14,23 @@ mkdir -p data certs
 [ "$(stat -c %u data)" = "10001" ] || sudo chown -R 10001:10001 data
 sudo chmod 700 data certs
 
+# Customer list from the Partner Console: its private network must exist first
+if grep -qE '^COMPOSE_FILE=.*docker-compose.console.yml' .env; then
+  NET=$(grep -E '^TENANT_API_NETWORK=' .env | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')
+  if ! sudo docker network inspect "${NET:-partner-api}" >/dev/null 2>&1; then
+    echo "The Partner Console's Tenant API isn't running (no '${NET:-partner-api}' network)."
+    echo "In the console's folder: set TENANT_API_ENABLED=true in its .env and run  bash start.sh,"
+    echo "then run this again. Or run  bash setup.sh  here and answer n to question 8."
+    exit 1
+  fi
+  DIR=$(grep -E '^PARTNER_CONSOLE_DIR=' .env | tail -1 | cut -d= -f2-)
+  if [ ! -f "$DIR/api-certs/api-ca.crt" ]; then
+    echo "The Partner Console's certificate isn't at $DIR/api-certs/api-ca.crt."
+    echo "Check the folder with  bash setup.sh  (question 8), and that the console's Tenant API is on."
+    exit 1
+  fi
+fi
+
 echo "Building and starting (the first time takes a few minutes)..."
 sudo docker compose up -d --build --remove-orphans
 

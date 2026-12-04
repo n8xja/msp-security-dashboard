@@ -34,6 +34,8 @@ def main():
         print(f"Customer:        {rules.tenant_name(t)}  (account name: {t['name']})")
         print(f"Tenant ID:       {t['id']}")
         print(f"Billing type:    {t['billing_type']}    Status: {t['status']}    Region: {t['data_region']}")
+        print(f"List from:       {t.get('source') or 'sophos'}    Customer group: {t.get('customer_group') or '-'}    "
+              f"Sophos access: {'refused (per Partner Console)' if t.get('readable') == 0 else 'ok or not known'}")
         print(f"Product codes:   {', '.join(codes) or '(none)'}")
         hits = [c for c in codes if c in config.MANAGED_PRODUCT_CODES]
         print(f"Managed rule:    {'MATCHES' if t['auto_managed'] else 'no match'}"

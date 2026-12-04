@@ -130,3 +130,16 @@ d.page_tenants()
     at.run()
     assert any("Administrators only" in e.value for e in at.error)
     assert len(at.button) == 0
+
+
+def test_customer_group_filter_appears_only_with_groups(app_env, monkeypatch):
+    at = run(monkeypatch=monkeypatch)
+    assert not [m for m in at.multiselect if m.key == "case_cgroup"]
+    assert "Customer group" not in at.dataframe[0].value.columns
+    tid = app_env.execute("SELECT tenant_id FROM cases WHERE id='c2'").fetchone()[0]
+    app_env.execute("UPDATE tenants SET customer_group='Contoso Group' WHERE id=?", (tid,))
+    app_env.commit()
+    at = run(monkeypatch=monkeypatch)
+    at.multiselect(key="case_cgroup").set_value(["Contoso Group"]).run()
+    df = at.dataframe[0].value
+    assert set(df["Customer group"]) == {"Contoso Group"} and "c2" in set(df["Case ID"])

@@ -45,11 +45,11 @@ def tenant_table(con):
             "Billing": {"usage": "Flex", "term": "Term", "trial": "Trial"}.get(r["billing_type"], r["billing_type"]),
             "Status": r["status"], "Automatic": rules.managed_label(r["auto_managed"]),
             "Override": override, "managed": rules.is_managed(r["auto_managed"], override),
-            "Show": not bool(r.get("hidden")),
+            "Show": not bool(r.get("hidden")), "Customer group": r.get("customer_group") or "",
             "Changed by": r.get("changed_by") or "", "Changed": local(r.get("changed_at")),
         })
     df = pd.DataFrame(rows, columns=["tenant_id", "Customer", "Billing", "Status", "Automatic", "Override",
-                                     "managed", "Show", "Changed by", "Changed"]).astype({"managed": bool, "Show": bool})
+                                     "managed", "Show", "Customer group", "Changed by", "Changed"]).astype({"managed": bool, "Show": bool})
     return df.sort_values("Customer", key=lambda s: s.str.lower()).reset_index(drop=True)
 
 
@@ -74,7 +74,8 @@ def cases(con, now=None):
         t = tenants.loc[r["tenant_id"]]
         is_open = rules.case_is_open(r["status"])
         rows.append({
-            "Customer": t["Customer"], "Group": rules.managed_label(t["managed"]),
+            "Customer": t["Customer"], "Customer group": t["Customer group"],
+            "Group": rules.managed_label(t["managed"]),
             "Severity": rules.case_severity(r["severity"]), "Case": r["name"], "Status": r["status"],
             "Open": is_open, "Handled by": r["managed_by"], "Assignee": r["assignee"] or "",
             "Escalated": "Yes" if r["escalated"] else "", "Detections": r["detection_count"],
@@ -84,7 +85,7 @@ def cases(con, now=None):
             "_managed": bool(t["managed"]), "_sev": rules.SEVERITY_RANK[rules.case_severity(r["severity"])],
             "_created": r["created_at"] or "",
         })
-    cols = ["Customer", "Group", "Severity", "Case", "Status", "Open", "Handled by", "Assignee", "Escalated",
+    cols = ["Customer", "Customer group", "Group", "Severity", "Case", "Status", "Open", "Handled by", "Assignee", "Escalated",
             "Detections", "Opened", "Updated", "Age", "Case ID", "_managed", "_sev", "_created"]
     df = pd.DataFrame(rows, columns=cols).astype({"Open": bool, "_managed": bool, "_sev": int})
     # Managed first, then open before closed, most severe, oldest first
@@ -105,13 +106,14 @@ def detections(con, now=None):
         t = tenants.loc[r["tenant_id"]]
         sev = rules.detection_severity(r["severity"])
         rows.append({
-            "Customer": t["Customer"], "Group": rules.managed_label(t["managed"]),
+            "Customer": t["Customer"], "Customer group": t["Customer group"],
+            "Group": rules.managed_label(t["managed"]),
             "Time": local(r["time"]), "Severity": sev, "Score": r["severity"], "Rule": r["rule"],
             "Type": r["type"], "Attack": r["attack_type"], "Device": r["device"], "Device type": r["device_type"],
             "MITRE tactic": r["tactics"],
             "_managed": bool(t["managed"]), "_sev": rules.SEVERITY_RANK[sev], "_time": r["time"] or "",
         })
-    cols = ["Customer", "Group", "Time", "Severity", "Score", "Rule", "Type", "Attack", "Device", "Device type",
+    cols = ["Customer", "Customer group", "Group", "Time", "Severity", "Score", "Rule", "Type", "Attack", "Device", "Device type",
             "MITRE tactic", "_managed", "_sev", "_time"]
     df = pd.DataFrame(rows, columns=cols).astype({"_managed": bool, "_sev": int})
     return df.sort_values(["_managed", "_sev", "_time"], ascending=[False, True, False]).reset_index(drop=True)
@@ -142,6 +144,20 @@ def pull_status(con, now=None):
             "last_failed": bool(p["last"] and p["last"].get("finished") and not p["last"].get("ok")),
         }
     return out
+
+
+def tenant_source(con):
+    """Where the customer list came from, for the Data status page."""
+    row = con.execute("SELECT source, COUNT(*) n FROM tenants WHERE status='active' GROUP BY source "
+                      "ORDER BY n DESC LIMIT 1").fetchone()
+    if row is None:
+        return "not pulled yet"
+    return {"console": "Partner Console", "sophos": "Sophos"}.get(row["source"], "Sophos")
+
+
+def has_customer_groups(con):
+    return con.execute("SELECT 1 FROM tenants WHERE customer_group IS NOT NULL AND customer_group != '' "
+                       "LIMIT 1").fetchone() is not None
 
 
 def skipped_tenants(con):

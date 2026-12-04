@@ -85,6 +85,19 @@ def table(df, name, hide=()):
                        key=f"dl-{name}")
 
 
+def has_groups():
+    return views.has_customer_groups(con())
+
+
+def customer_group_filter(df, key):
+    """A 'Customer group' filter (groups from the Partner Console), only when there are groups."""
+    names = sorted(g for g in df["Customer group"].unique() if g)
+    if not names:
+        return []
+    return st.multiselect("Customer group", names, key=key,
+                          help="Groups of related customers, as set in the Partner Console")
+
+
 def refresh_every():
     return f"{config.PAGE_REFRESH_MINUTES}m" if config.PAGE_REFRESH_MINUTES else None
 
@@ -94,6 +107,7 @@ def page_cases():
     st.title("Open cases: what needs attention now")
     page_help(pagehelp.cases())
     df_all = views.cases(con())
+    cgroups = customer_group_filter(df_all, "case_cgroup")
     c1, c2, c3, c4 = st.columns(4)
     customers = c1.multiselect("Customer", sorted(df_all["Customer"].unique()), key="case_cust")
     groups = c2.multiselect("Group", [config.LABEL_MANAGED, config.LABEL_MONITOR], key="case_group")
@@ -113,6 +127,8 @@ def page_cases():
         m[3].metric(f"Closed, last {config.CASES_CLOSED_DAYS} days", int((~df["Open"]).sum()))
         if not show_closed:
             df = df[df["Open"]]
+        if cgroups:
+            df = df[df["Customer group"].isin(cgroups)]
         if customers:
             df = df[df["Customer"].isin(customers)]
         if groups:
@@ -123,7 +139,7 @@ def page_cases():
             st.info("No cases match. That's good news, unless a pull is overdue (see the line above) "
                     "or filters are hiding them.")
         else:
-            table(df, "cases", hide=("Open",))
+            table(df, "cases", hide=("Open",) + (() if has_groups() else ("Customer group",)))
         off = views.left_off(con())
         with st.expander("What was left off"):
             st.write(f"- {off['hidden']} customer(s) hidden by an administrator\n"
@@ -137,6 +153,7 @@ def page_detections():
     st.title("Detections: the last " + (f"{config.DETECTIONS_DAYS} days" if config.DETECTIONS_DAYS > 1 else "24 hours"))
     page_help(pagehelp.detections())
     df_all = views.detections(con())
+    cgroups = customer_group_filter(df_all, "det_cgroup")
     c1, c2, c3 = st.columns(3)
     customers = c1.multiselect("Customer", sorted(df_all["Customer"].unique()), key="det_cust")
     groups = c2.multiselect("Group", [config.LABEL_MANAGED, config.LABEL_MONITOR], key="det_group")
@@ -151,6 +168,8 @@ def page_detections():
         for i, s in enumerate(["critical", "high", "medium", "low"]):
             m[i].metric(s.capitalize(), int((df["Severity"] == s).sum()))
         total = len(df)
+        if cgroups:
+            df = df[df["Customer group"].isin(cgroups)]
         if customers:
             df = df[df["Customer"].isin(customers)]
         if groups:
@@ -160,7 +179,7 @@ def page_detections():
         if df.empty:
             st.info("No detections match. Tick more severities above to see lower ones.")
         else:
-            table(df, "detections")
+            table(df, "detections", hide=() if has_groups() else ("Customer group",))
         off = views.left_off(con())
         with st.expander("What was left off"):
             st.write(f"- {total - len(df)} detection(s) hidden by the filters above\n"
@@ -186,6 +205,12 @@ def page_status():
                  "Next scheduled": s["next"], "Last result": s["last_message"]}
                 for k, s in status.items()]
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.caption(f"Customer list comes from: {views.tenant_source(con())}"
+                   + (" (TENANT_SOURCE=console)" if config.TENANT_SOURCE == "console" else ""))
+        t = status["tenants"]
+        if t["last_failed"]:
+            st.warning("The last customer-list pull failed, so the list from "
+                       f"{t['last_ok']} is still in use. Reason: {t['last_message']}", icon="⚠️")
         sk = views.skipped_tenants(con())
         st.subheader(f"Customers skipped at the last pull ({len(sk)})")
         if sk.empty:

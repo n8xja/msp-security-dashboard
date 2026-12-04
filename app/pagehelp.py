@@ -52,14 +52,29 @@ High and critical are ticked by default; tick the others to see them.
 """
 
 
+def _source():
+    return ("from your Partner Console's Tenant API (no Sophos calls)" if config.TENANT_SOURCE == "console"
+            else "from Sophos")
+
+
+def _console_notes():
+    if config.TENANT_SOURCE != "console":
+        return ""
+    return """
+- Customers the Partner Console marks as refused by Sophos aren't asked at all (shown as skipped), which saves
+  Sophos calls. They are tried again once the console sees access is back.
+- If the console can't be reached, or its own list is more than 48 hours old, the dashboard keeps the list it
+  already has and shows a warning here. Cases and detections carry on."""
+
+
 def status():
     return f"""
 **What this shows:** when the dashboard last pulled each kind of data from Sophos, and anything it skipped.
 
-- Tenant list: every {config.TENANTS_EVERY_HOURS} hours. Cases: every {config.CASES_EVERY_MINUTES} minutes.
+- Tenant list: every {config.TENANTS_EVERY_HOURS} hours, {_source()}. Cases: every {config.CASES_EVERY_MINUTES} minutes.
   Detections: every {config.DETECTIONS_EVERY_MINUTES} minutes.
 - A customer is "skipped" when Sophos refuses access (for example partner access switched off, or no XDR).
-  The reason is shown; it is tried again at the next pull.
+  The reason is shown; it is tried again at the next pull.{_console_notes()}
 - Data older than {config.RETENTION_DAYS} days is removed automatically (open cases are always kept).
 """
 

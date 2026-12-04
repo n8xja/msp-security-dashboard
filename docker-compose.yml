@@ -47,9 +47,10 @@ services:
     <<: *python
     mem_limit: 1g
     environment:
-      # The web page never needs the Sophos secret
+      # The web page never needs the Sophos secret or the Partner Console key
       SOPHOS_CLIENT_ID: ""
       SOPHOS_CLIENT_SECRET: ""
+      TENANT_API_KEY: ""
       HOME: /tmp
     volumes:
       - ./data:/data:z
@@ -88,6 +89,8 @@ services:
     <<: *python
     command: ["python", "-m", "app.probe"]
     restart: "no"
+    environment:
+      TENANT_API_KEY: ""
     mem_limit: 256m
     profiles: ["tools"]
 
@@ -99,6 +102,7 @@ services:
     environment:
       SOPHOS_CLIENT_ID: ""
       SOPHOS_CLIENT_SECRET: ""
+      TENANT_API_KEY: ""
     volumes:
       - ./data:/data:z
     profiles: ["tools"]

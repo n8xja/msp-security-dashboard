@@ -49,6 +49,18 @@ PROBE_TENANT_ID = _env("PROBE_TENANT_ID")
 CREDENTIAL_LIFETIME_MONTHS = 36
 CREDENTIAL_WARN_DAYS = _int("CREDENTIAL_WARN_DAYS", 60, 1, 365)
 
+# ------------------------------------------------------- customer list source --
+# console = the Partner Console's Tenant API (see API.md in msp-partner-console);
+# sophos  = the Sophos partner tenant list. Unset means sophos, so older installs keep working.
+TENANT_SOURCE = _env("TENANT_SOURCE", "sophos").lower() or "sophos"
+if TENANT_SOURCE not in ("console", "sophos"):
+    PROBLEMS.append(f"TENANT_SOURCE={TENANT_SOURCE} must be console or sophos; using sophos.")
+    TENANT_SOURCE = "sophos"
+TENANT_API_URL = _env("TENANT_API_URL", "https://partner-console-api:8443").rstrip("/")
+TENANT_API_KEY = _env("TENANT_API_KEY")
+TENANT_API_CA = _env("TENANT_API_CA", "/certs/api-ca.crt")
+TENANT_API_KEY_FORMAT = re.compile(r"mpc_[A-Za-z0-9_-]{8,200}")
+
 # ----------------------------------------------------------------- schedule --
 CASES_EVERY_MINUTES = _int("CASES_EVERY_MINUTES", 5, 1, 1440)
 DETECTIONS_EVERY_MINUTES = _int("DETECTIONS_EVERY_MINUTES", 15, 1, 1440)
@@ -172,6 +184,13 @@ def check(need_secret=True):
         problems.append("SOPHOS_CREDENTIAL_CREATED must look like 2026-12-03.")
     if PROBE_TENANT_ID and not UUID.match(PROBE_TENANT_ID):
         problems.append("PROBE_TENANT_ID must be a tenant ID like 1a2b3c4d-1111-2222-3333-444455556666, or empty.")
+    if need_secret and TENANT_SOURCE == "console":
+        if not TENANT_API_KEY_FORMAT.fullmatch(TENANT_API_KEY):
+            problems.append("TENANT_API_KEY is missing or doesn't look like a Partner Console key (it starts "
+                            "with mpc_). Run  bash setup.sh  and paste the key from  bash add-api-client.sh.")
+        if not (TENANT_API_URL.startswith("https://") or
+                re.fullmatch(r"http://(127\.0\.0\.1|localhost)(:\d+)?", TENANT_API_URL)):
+            problems.append("TENANT_API_URL must start with https:// (plain http only to this computer, for testing).")
     docker_nets = ipaddress.ip_network("172.16.0.0/12")
     risky = [str(n) for n in VIEWER_NETWORKS if n.version == 4 and n.overlaps(docker_nets)]
     if risky:

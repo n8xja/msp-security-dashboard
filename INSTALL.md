@@ -215,10 +215,25 @@ It prepares the project's private folders, then asks these questions. Have your 
 | `5. Name shown at the top of the dashboard` | Your dashboard's name, for example `Alpha Secure Dashboard`. |
 | `6. The server's name` | Press Enter to accept, or type the name people will use, like `dashboard.example.local`. |
 | `7. Viewer networks` | The computers that may look at the cases and detections pages **without signing in**, such as a wallboard screen (`10.0.20.15`) or a whole network (`10.0.20.0/24`). Several are separated by commas. Type `none` if everyone should sign in. Keep this as small as you can: anyone at those addresses sees every customer's security cases. |
+| `8. Use the Partner Console?` | `y` if this server also runs the MSP Partner Console (see "Customer list from the Partner Console" below). Then press Enter to accept its folder, and paste the key it tells you to make. **Nothing appears while you paste the key.** Type `n` if the server has no Partner Console: the customer list then comes from Sophos. |
 | `Run the API probe first?` | `y` the very first time (see below), otherwise press Enter. |
 | `Start (or restart) the dashboard now?` | Press Enter. |
 
 Your answers go only into a settings file called `.env` on the server, which only you can read and which is never uploaded anywhere. **To change an answer later** (for example a new Sophos key, or another wallboard), run `bash setup.sh` again and press Enter to keep the others.
+
+### Customer list from the Partner Console
+
+If this server also runs the MSP Partner Console, the dashboard can read the customer list from the console instead of asking Sophos for it. Do these two things in the console's folder **before** question 8:
+
+1. Turn its Tenant API on: in the console's `.env`, set `TENANT_API_ENABLED=true`, then run `bash start.sh` there.
+2. Make a key for this dashboard, and copy it when it's shown (it's shown once):
+   ```
+   cd ~/msp-partner-console
+   bash add-api-client.sh add security-dashboard
+   cd ~/msp-security-dashboard
+   ```
+
+The key lasts a year. The console's **API clients** page warns before it expires; then run `bash add-api-client.sh rotate security-dashboard` there and `bash setup.sh` here to paste the new key.
 
 ### The API probe (optional, first time)
 
@@ -266,7 +281,7 @@ Type that into a browser on a computer on your network.
 - The first pull of all your customers takes a few minutes. The **Data status** page shows when each pull last finished.
 
 **What to check on the real system the first time:**
-1. **Data status:** tenants, cases and detections each show a time under "Last successful pull". The "skipped" list names customers Sophos refused, and why.
+1. **Data status:** tenants, cases and detections each show a time under "Last successful pull". The "skipped" list names customers Sophos refused, and why. Under the table, "Customer list comes from" says **Partner Console** if you answered `y` to question 8, and the number of customers matches the console.
 2. **Admin → Customers:** pick three customers you know. Check that the "Automatic" column says Managed for the MDR or XDR Flex ones and Monitor only for Term ones. If one is wrong, set the Override and tell us which product it has.
 3. **Open cases:** compare one customer with Sophos Central. The same open cases should show, with the same severity.
 4. **Detections:** compare one detection's severity word with what Sophos Central shows. If the bands are off, they can be changed (`DETECTION_SEVERITY_BANDS` in CUSTOMIZING.md).
@@ -337,6 +352,11 @@ Back up these from the project folder: `.env` (your settings and Sophos secret: 
 | `The settings file (.env) belongs to another user` | Run the `sudo chown` line it prints, then `bash setup.sh` again. |
 | `Network error calling Sophos` | The server can't reach Sophos. Ask your network team to allow `id.sophos.com`, `api.central.sophos.com` and `*.central.sophos.com` on port 443. |
 | While building: `SSL: CERTIFICATE_VERIFY_FAILED` | Your network inspects encrypted traffic, so the build can't download its parts. Ask your network team to let the server reach `pypi.org`, `files.pythonhosted.org` and `registry-1.docker.io` without inspection. |
+| `network partner-api declared as external, but could not be found` | The Partner Console's Tenant API is off. Set `TENANT_API_ENABLED=true` in the console's `.env` and run `bash start.sh` in the console's folder, then here. Or run `bash setup.sh` and answer `n` to question 8. |
+| Data status: "Partner Console unreachable" or "more than 48 hours old" | The dashboard keeps using the customer list it already has. Check the console with `bash status.sh` in its folder. |
+| Data status: "Tenant API answered 401" | The key is wrong, expired or revoked. Make a new one (`bash add-api-client.sh add security-dashboard` in the console's folder) and run `bash setup.sh` here. |
+| Data status: "product codes ... read from Sophos" | Normal until the Partner Console's Tenant API sends product codes itself. Nothing to do. |
+| Data status: "without product codes" | Neither the console nor Sophos gave product codes for those customers, so they keep the Managed status they had. Check the Sophos key with `bash status.sh`; set an Override on Admin → Customers if one is wrong. |
 | `Docker is not installed yet` | Run `sudo bash install-docker.sh` (step 6). |
 | The browser says "This site can't be reached" | Check `bash status.sh` shows `proxy` and `web` as running. Then run `bash open-firewall.sh`. |
 | The page shows "Pull overdue" in amber | The collector is stuck or Sophos is refusing it. Run `bash status.sh` and look at the last lines from the collector. |
