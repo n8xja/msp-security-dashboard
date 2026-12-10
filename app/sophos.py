@@ -27,7 +27,8 @@ SAFE_WORD = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 # Tenant hosts come from Sophos's tenant list; only ever send our token to a real Sophos host.
 SOPHOS_HOST = re.compile(r"https://api-[a-z0-9]+\.central\.sophos\.com")      # used with fullmatch
 RUN_ID = re.compile(r"[0-9a-fA-F-]{8,64}")                                       # a query ID (UUID)
-MAX_PAGES = {"tenants": 100, "cases": 200, "detections": 100}
+MAX_PAGES = {"tenants": 100, "cases": 200, "detections": 100, "firewall_licences": 100, "firewalls": 50}
+FIRMWARE_BATCH = 1000       # Sophos's limit on firewalls per firmware check
 log = logging.getLogger("collector")
 
 
@@ -193,6 +194,11 @@ class Sophos:
                 return out
             page += 1
 
+    def firewall_licences(self, page=1, page_size=100):
+        """One page of the partner-wide firewall licence list (licenses/v1/licenses/firewalls, raw response)."""
+        return self.call("GET", f"{GLOBAL}/licenses/v1/licenses/firewalls", self._partner(),
+                         {"page": page, "pageSize": page_size, "pageTotal": "true"})
+
     # ---- tenant level (raise SophosError with .status 403/404 if access is off) ----
     @staticmethod
     def _tenant(tenant_id):
@@ -230,6 +236,34 @@ class Sophos:
         results = self.call("GET", f"{base}/{run_id}/results", self._tenant(tenant_id),
                             {"page": 1, "pageSize": 100})
         return run, results
+
+    # ---- firewalls (Firewall Management API, tenant level) --------------------------
+    def firewalls_page(self, tenant_id, api_host, params=None):
+        """One page of a tenant's firewalls (firewall/v1/firewalls, raw response)."""
+        return self.call("GET", f"{check_host(api_host)}/firewall/v1/firewalls", self._tenant(tenant_id), params)
+
+    def firmware_check(self, tenant_id, api_host, firewall_ids):
+        """Which firmware each firewall can upgrade to (raw response).
+
+        A POST, but it only asks: it never schedules or starts an upgrade. Sophos accepts up to
+        1,000 firewalls per call.
+        """
+        ids = list(firewall_ids)
+        if len(ids) > FIRMWARE_BATCH:
+            raise SophosError(f"At most {FIRMWARE_BATCH} firewalls per firmware check")
+        return self.call("POST", f"{check_host(api_host)}/firewall/v1/firewalls/actions/firmware-upgrade-check",
+                         self._tenant(tenant_id), json={"firewalls": ids})
+
+    def group_sync_status(self, tenant_id, api_host, group_id):
+        """Whether each firewall in a group matches the group's settings (raw response)."""
+        if not isinstance(group_id, str) or not RUN_ID.fullmatch(group_id):
+            raise SophosError("Not a firewall group ID")
+        return self.call("GET", f"{check_host(api_host)}/firewall/v1/firewall-groups/{group_id}/firewalls/sync-status",
+                         self._tenant(tenant_id))
+
+    def alerts_page(self, tenant_id, api_host, params=None):
+        """One page of a tenant's open alerts (common/v1/alerts, raw response)."""
+        return self.call("GET", f"{check_host(api_host)}/common/v1/alerts", self._tenant(tenant_id), params)
 
     # ---- full reads used by the collector ----------------------------------------
     def cases(self, tenant_id, api_host, updated_after=None, page_size=50):
