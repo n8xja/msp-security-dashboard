@@ -1,6 +1,7 @@
 """API probe: checks what your read-only Sophos credential can reach.
 
-Run it with:  bash probe-api.sh
+Run it with:  bash probe-api.sh                (cases and detections)
+              bash probe-api.sh --firewalls    (firewalls, firewall licences, firmware check, alerts)
 
 It prints only HTTP status codes, field names, counts and Sophos's own
 category values (such as severity or licence type). It never prints customer
@@ -31,6 +32,19 @@ TENANT_CATEGORIES = ("billingType", "status", "managed", "dataRegion", "dataGeog
 CASE_CATEGORIES = ("severity", "status", "type", "managedBy")
 DETECTION_CATEGORIES = ("severity", "type", "category", "detectionLicenses", "mitreAttackTactic",
                         "investigationStatus")
+# Firewall category fields, as dotted paths into each record (nested values are allowed here).
+# Only Sophos enum fields belong in these lists: never a name, host name, serial, ID or address.
+FIREWALL_LICENCE_CATEGORIES = ("modelType", "owner.type", "licenses[].type", "licenses[].perpetual",
+                               "licenses[].product.genericCode")
+FIREWALL_CATEGORIES = ("status.managingStatus", "status.reportingStatus", "status.managing", "status.reporting",
+                       "status.connected", "status.suspended", "cluster.mode", "cluster.status", "capabilities[]",
+                       "createdBy.type", "createdBy.accountType")
+SYNC_CATEGORIES = ("status",)
+ALERT_CATEGORIES = ("category", "severity", "type", "product", "managedAgent.type", "status")
+# Firmware versions look like "SFOS 21.0.1 MR-1-Build123": shown, since they say nothing about a customer
+VERSION = re.compile(r"^(SFOS )?[0-9][0-9A-Za-z._-]{0,30}( (GA|MR|EAP|Build)[0-9A-Za-z._-]{0,20})?$")
+# Values that look like an address, host name or serial are never printed, even from a category field
+LOOKS_PRIVATE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$|\..*\.|^(?=.*\d)[A-Za-z0-9]{10,}$")
 
 
 def shape(obj, path="", out=None, depth=0):
@@ -78,6 +92,35 @@ def categories(items, keys):
     return seen
 
 
+def dig(obj, path):
+    """Values at a dotted path, where 'x[]' steps into every item of a list x."""
+    vals = [obj]
+    for part in path.split("."):
+        nxt = []
+        many = part.endswith("[]")
+        key = part[:-2] if many else part
+        for v in vals:
+            v = v.get(key) if isinstance(v, dict) else None
+            if many:
+                nxt += v if isinstance(v, list) else []
+            elif v is not None:
+                nxt.append(v)
+        vals = nxt
+    return vals
+
+
+def path_categories(items, paths):
+    """Like categories(), for dotted paths; only code-word values, anything else counted as <other>."""
+    seen = {}
+    for it in items:
+        for path in paths:
+            for x in dig(it, path):
+                x = str(x) if isinstance(x, (str, int, bool)) else ""
+                ok = SAFE_VALUE.match(x) and not LOOKS_PRIVATE.search(x)
+                seen.setdefault(path, Counter())[x if ok else "<other>"] += 1
+    return seen
+
+
 class Report:
     def __init__(self, write=print):
         self.write = write
@@ -94,8 +137,8 @@ class Report:
         for k in sorted(s):
             self.detail(f"  {k}: {s[k]}")
 
-    def values(self, items, keys, title="values seen"):
-        c = categories(items, keys)
+    def values(self, items, keys, title="values seen", nested=False):
+        c = path_categories(items, keys) if nested else categories(items, keys)
         if not c:
             return
         self.detail(f"{title}:")
@@ -223,9 +266,184 @@ def run(api, rep, wanted_id=""):
     return 0 if cases_ok and detections_ok else 1
 
 
-def main():
+# ---------------------------------------------------------------- firewalls --
+def licence_class(item):
+    """How a firewall is licensed, from its own subscriptions: 'usage', 'term', 'trial', a mix, or 'base only'.
+
+    The base licence (named after the firewall model, id equal to the serial) is left out: every firewall has one.
+    """
+    serial = str(item.get("serialNumber") or "").upper()
+    subs = [x for x in (item.get("licenses") or []) if isinstance(x, dict) and str(x.get("id") or "").upper() != serial]
+    kinds = sorted({safe_word(x.get("type")) or "<other>" for x in subs})
+    return "+".join(kinds) if kinds else "base only"
+
+
+def probe_firewall_licences(api, rep):
+    """Partner-wide firewall licence list. Returns the items read (first pages only)."""
+    items, page = [], 1
+    try:
+        while page <= 5:                       # enough to see the shapes; the collector reads everything
+            d = api.firewall_licences(page)
+            got = [i for i in (d.get("items") or []) if isinstance(i, dict)]
+            items += got
+            pages = d.get("pages") if isinstance(d.get("pages"), dict) else {}
+            total, count = pages.get("total"), pages.get("items")
+            num = lambda x: x if isinstance(x, int) and not isinstance(x, bool) else "?"  # noqa: E731
+            if page == 1:
+                rep.line("2. Firewall licences (partner)", f"OK, {num(count)} firewalls in {num(total)} page(s)")
+                rep.fields({k: v for k, v in d.items() if k != "items"}, "response fields (besides items)")
+            if not got or not isinstance(total, int) or page >= total:
+                break
+            page += 1
+    except SophosError as e:
+        rep.line("2. Firewall licences (partner)", f"FAILED: {e}")
+        return []
+    rep.fields(items[:25], "firewall licence fields")
+    rep.values(items, FIREWALL_LICENCE_CATEGORIES, nested=True)
+    kinds = Counter(licence_class(i) for i in items)
+    rep.detail("subscription types per firewall (base licence left out):")
+    for k, n in kinds.most_common():
+        rep.detail(f"  {k}: {n}")
+    rep.detail(f"with billingTenant: {sum(1 for i in items if isinstance(i.get('billingTenant'), dict))}, "
+               f"with tenant: {sum(1 for i in items if isinstance(i.get('tenant'), dict))}, "
+               f"with lastSeenAt: {sum(1 for i in items if i.get('lastSeenAt'))}")
+    return items
+
+
+def firewall_tenants(licences, tenants, wanted_id=""):
+    """Up to 3 tenants that have firewalls, as tenant records (for their API host)."""
+    by_id = {t.get("id"): t for t in tenants}
+    if wanted_id:
+        return [by_id[wanted_id]] if wanted_id in by_id else []
+    counts = Counter()
+    for i in licences:
+        for k in ("tenant", "billingTenant"):
+            tid = (i.get(k) or {}).get("id") if isinstance(i.get(k), dict) else None
+            if tid in by_id:
+                counts[tid] += 1
+                break
+    return [by_id[t] for t, _ in counts.most_common(3)]
+
+
+def probe_firmware(api, t, rep, firewalls):
+    host = t.get("apiHost")
+    # Permission check first: an empty list asks about nothing. 403 = this credential may not use it.
+    try:
+        api.firmware_check(t["id"], host, [])
+        rep.line("  Firmware check (permission)", "ALLOWED (empty request accepted)")
+    except SophosError as e:
+        if e.status == 403:
+            rep.line("  Firmware check (permission)", "FORBIDDEN for this credential (403)")
+            return False
+        if e.status not in (400, 422):
+            rep.line("  Firmware check (permission)", f"FAILED: {e}")
+            return False
+        rep.line("  Firmware check (permission)", f"ALLOWED (empty request refused as invalid: {e})")
+    ids = [f["id"] for f in firewalls if isinstance(f.get("id"), str)][:50]
+    if not ids:
+        return True
+    try:
+        d = api.firmware_check(t["id"], host, ids)
+    except SophosError as e:
+        rep.line("  Firmware check (real)", f"FAILED: {e}")
+        return False
+    fws = [f for f in (d.get("firewalls") or []) if isinstance(f, dict)]
+    rep.line("  Firmware check (real)", f"OK, {len(fws)} firewalls answered, "
+             f"{sum(1 for f in fws if f.get('upgradeToVersion'))} with an upgrade available")
+    rep.fields({k: (v[:5] if isinstance(v, list) else v) for k, v in d.items()}, "response fields")
+    current = Counter(f.get("firmwareVersion") if VERSION.match(str(f.get("firmwareVersion") or "")) else "<other>"
+                      for f in fws)
+    rep.detail("current versions: " + ", ".join(f"{v} {n}" for v, n in current.most_common(MAX_DISTINCT)))
+    offered = sorted({v for f in fws for v in (f.get("upgradeToVersion") or []) if isinstance(v, str) and VERSION.match(v)})
+    rep.detail("versions offered: " + (", ".join(offered[:MAX_DISTINCT]) or "none"))
+    return True
+
+
+def probe_firewall_tenant(api, t, rep):
+    host = t.get("apiHost")
+    try:
+        d = api.firewalls_page(t["id"], host, {"pageTotal": "true", "pageSize": 100})
+    except SophosError as e:
+        rep.line("  Firewalls (firewall/v1)", f"FAILED: {e}")
+        return {}
+    fws = [f for f in (d.get("items") or []) if isinstance(f, dict)]
+    rep.line("  Firewalls (firewall/v1)", f"OK, {len(fws)} firewalls on the first page")
+    rep.fields({k: v for k, v in d.items() if k != "items"}, "response fields (besides items)")
+    rep.fields(fws, "firewall fields")
+    rep.values(fws, FIREWALL_CATEGORIES, nested=True)
+    for label, params in {"pageSize=1000": {"pageSize": 1000}, "page=2": {"page": 2, "pageSize": 1}}.items():
+        try:
+            d2 = api.firewalls_page(t["id"], host, params)
+            rep.detail(f"option {label}: accepted, {len(d2.get('items') or [])} items, "
+                       f"maxSize {safe_word((d2.get('pages') or {}).get('maxSize'))}")
+        except SophosError as e:
+            rep.detail(f"option {label}: {e}")
+    result = {"firewalls": True, "firmware": probe_firmware(api, t, rep, fws)}
+    groups = sorted({f["group"]["id"] for f in fws if isinstance(f.get("group"), dict) and isinstance(f["group"].get("id"), str)})
+    if groups:
+        try:
+            s = api.group_sync_status(t["id"], host, groups[0])
+            items = [i for i in (s.get("items") or []) if isinstance(i, dict)]
+            rep.line("  Group sync status", f"OK, {len(items)} firewalls in the first group")
+            rep.fields(items, "sync fields")
+            rep.values(items, SYNC_CATEGORIES)
+            result["sync"] = True
+        except SophosError as e:
+            rep.line("  Group sync status", f"FAILED: {e}")
+    else:
+        rep.line("  Group sync status", "not tried (no firewall here is in a group)")
+    try:
+        a = api.alerts_page(t["id"], host, {"product": "firewall", "pageSize": 100})
+        items = [i for i in (a.get("items") or []) if isinstance(i, dict)]
+        rep.line("  Firewall alerts (common/v1)", f"OK, {len(items)} open firewall alerts")
+        rep.fields(items, "alert fields")
+        rep.values(items, ALERT_CATEGORIES, nested=True)
+        result["alerts"] = True
+    except SophosError as e:
+        rep.line("  Firewall alerts (common/v1)", f"FAILED: {e}")
+    return result
+
+
+def run_firewalls(api, rep, wanted_id=""):
+    """Firewall checks. Returns 0 if firewalls and licences were readable on some tenant."""
+    try:
+        api.token()
+        me = api.whoami()
+        rep.line("1. Sign-in and who am I", f"OK ({safe_word(me.get('idType'))})")
+    except SophosError as e:
+        rep.line("Stopped", str(e))
+        return 2
+    licences = probe_firewall_licences(api, rep)
+    try:
+        # Only to find each tenant's API host for this one-off check. The dashboard itself takes its
+        # customer list from the Partner Console.
+        tenants = api.tenants()
+    except SophosError as e:
+        rep.line("Stopped", f"tenant API hosts not readable: {e}")
+        return 2
+    chosen = firewall_tenants(licences, tenants, wanted_id)
+    if not chosen:
+        rep.line("3. Test tenant", "none with firewalls found" + (" (check PROBE_TENANT_ID)" if wanted_id else ""))
+        return 1 if licences else 2
+    results = []
+    for n, t in enumerate(chosen, 1):
+        rep.write("")
+        rep.line(f"3.{n} Test tenant", f"tenant {n} of {len(chosen)}, billingType {safe_word(t.get('billingType'))}, "
+                 f"region {safe_word(t.get('dataRegion'))}")
+        results.append(probe_firewall_tenant(api, t, rep))
+    ok = lambda k: any(r.get(k) for r in results)  # noqa: E731
+    rep.write("")
+    rep.line("Result", f"licences {'OK' if licences else 'NOT reachable'}, firewalls {'OK' if ok('firewalls') else 'NOT reachable'}, "
+             f"firmware check {'OK' if ok('firmware') else 'NOT allowed or failed'}, "
+             f"group sync {'OK' if ok('sync') else 'not confirmed'}, alerts {'OK' if ok('alerts') else 'not confirmed'}")
+    return 0 if licences and ok("firewalls") else 1
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    firewalls = "--firewalls" in argv
     rep = Report()
-    rep.write("MSP Security Dashboard: API probe")
+    rep.write("MSP Security Dashboard: API probe" + (" (firewalls)" if firewalls else ""))
     rep.write("Prints status codes, field names and category values only. "
               "No customer names, IDs or secrets.\n")
     problems = config.check()
@@ -239,7 +457,7 @@ def main():
         rep.write(str(e))
         return 2
     try:
-        return run(api, rep, config.PROBE_TENANT_ID)
+        return (run_firewalls if firewalls else run)(api, rep, config.PROBE_TENANT_ID)
     except Exception as e:  # never show a traceback: it could quote Sophos data
         rep.write(f"Stopped by an unexpected error ({type(e).__name__}). Paste this output into the chat.")
         return 3

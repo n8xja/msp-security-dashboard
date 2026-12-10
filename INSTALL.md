@@ -240,6 +240,21 @@ The key lasts a year. The console's **API clients** page warns before it expires
 
 The probe asks Sophos what your read-only key can see and prints **only status codes, field names and categories**. It never prints customer names, IDs, case titles, device names or your secret, so it's safe to share. It ends with a line like `Result.... cases OK, detections OK`. To run it again any time: `sudo bash probe-api.sh`.
 
+### The firewall probe (before turning on firewall monitoring)
+
+Firewall monitoring is being added. Before it's built further, this check finds out what your read-only key can see about firewalls:
+
+```
+cd ~/msp-security-dashboard
+sudo bash probe-api.sh --firewalls
+```
+
+It reads your partner-wide firewall licence list, then up to 3 customers that have firewalls: their firewall list, a **firmware check** (which only asks which updates are available; it never starts one), group sync status and open firewall alerts. Like the other probe it prints **only status codes, field names, counts and category values** (for example `term`, `usage`, `approvedByCustomer`, or a firmware version number). It never prints customer names, firewall names, serial numbers, IDs or IP addresses. To find each customer's API address it reads the tenant list from Sophos once; the dashboard itself still takes its customer list from the Partner Console.
+
+The last line looks like `Result.... licences OK, firewalls OK, firmware check OK, group sync OK, alerts OK`. The copy is saved in `probe-firewalls-output.txt`. Paste everything into the chat.
+
+**What `firmware check NOT allowed` means:** your read-only key isn't allowed to ask about firmware updates. That's expected to be possible; if it isn't, the next step will explain which role a second key for firewalls needs.
+
 ---
 
 ## Step 8: Create your administrator account
