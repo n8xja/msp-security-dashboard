@@ -62,6 +62,6 @@ echo "  Can't reach it from another computer? Run:  bash open-firewall.sh"
 if ! sudo docker compose --profile tools run --rm --no-deps -T tools python -m app.users list 2>/dev/null | grep -q ', admin'; then
   echo
   echo "There is no administrator account yet. Let's create yours now."
-  read -r -p "Your user name for the dashboard (for example your first name): " who
+  read -e -r -p "Your user name for the dashboard (for example your first name): " who
   [ -n "$who" ] && bash add-user.sh "$who"
 fi
