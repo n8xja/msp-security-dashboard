@@ -39,6 +39,16 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 | `TENANT_API_NETWORK` | `partner-api` | The console's private network. Change only if the console's `.env` sets it differently. |
 | `COMPOSE_FILE` | `docker-compose.yml` | Set by setup.sh: adds `docker-compose.console.yml` when the console is used. Don't change by hand. |
 
+## Firewalls
+
+| Setting | Default | What it does |
+|---|---|---|
+| `FIREWALLS_ENABLED` | `false` | `true` turns on the firewall collector. Needs `TENANT_SOURCE=console`. Asked by setup.sh (question 9). |
+| `FW_CLIENT_ID`, `FW_CLIENT_SECRET` | (empty) | The firewall collector's own **read-only** Sophos key. Only the `fw-collector` container receives it; screens show it only as set or missing. Asked by setup.sh. |
+| `FW_CREDENTIAL_CREATED` | (empty) | The date the firewall key was made (YYYY-MM-DD); the Setup page warns `CREDENTIAL_WARN_DAYS` before it expires. |
+
+How often firewalls and firmware updates are read is set on the web page (next section).
+
 ## Settings you change on the web page
 
 The settings in the next three tables (schedules, what the pages show, the Managed product codes) and `CREDENTIAL_WARN_DAYS` are **no longer set in `.env`**. Someone with the **Settings admin** role changes them on **Admin → Settings and audit**: type the new value and press **Save settings**. They're kept in the database and used from the next page load or collector pass, with no restart. The **Managed rule** product codes can only be changed by a **Super admin**, because they decide which customers are pulled and who counts as Managed. Every change is in the audit log with the old and new value. If any value is wrong, nothing is saved and the page says which one and why.
@@ -55,7 +65,9 @@ Everything else on this page (secrets, the server name and ports, who may view w
 |---|---|---|
 | `CASES_EVERY_MINUTES` | `5` | How often cases are pulled. Only cases changed since the last pull are fetched. |
 | `DETECTIONS_EVERY_MINUTES` | `15` | How often detections are pulled. |
-| `TENANTS_EVERY_HOURS` | `24` | How often the customer list and product codes are pulled. |
+| `TENANTS_EVERY_HOURS` | `24` | How often the customer list and product codes are pulled (and, with firewall monitoring on, the firewall licence list). |
+| `FIREWALLS_EVERY_MINUTES` | `15` | With firewall monitoring on: how often each customer's firewalls and their connection state are read (5 to 1440). |
+| `FIRMWARE_EVERY_HOURS` | `6` | With firewall monitoring on: how often firewalls are checked for firmware updates (1 to 168). The check only asks; it never starts an update. |
 | `PAGE_REFRESH_MINUTES` | `5` | How often open pages refresh their tables in place (no browser reload). 0 turns it off. |
 | `WALL_REFRESH_SECONDS` | `30` | How often the wallboard pages (`/wall-cases`, `/wall-detections`) refresh, 10 to 600. They only read the dashboard's own database, never Sophos. |
 | `WALL_ROWS` | `14` | How many customers a wallboard lists (3 to 50). Fourteen fit a 1080p or 4K TV; the rest are counted on an "and N more" line. |

@@ -54,6 +54,7 @@ Every page has an **About this page** box saying what's included and, as importa
 | `bash open-firewall.sh` | Open the ports in firewalld or ufw |
 | `bash audit.sh` / `audit.sh verify` | Show the audit log / check it hasn't been tampered with |
 | `bash show-tenant.sh NAME` | Everything stored about one customer and how the rules read it |
+| `bash show-firewall.sh SERIAL` | Everything stored about one firewall: connection, HA, firmware updates offered, licences |
 | `sudo bash probe-api.sh` | Check what your read-only key can reach (safe-to-share output); `--firewalls` checks firewalls, firewall licences, firmware updates and firewall alerts |
 
 Every setting and the branding options are in **[CUSTOMIZING.md](CUSTOMIZING.md)**. Security design and how to report a problem: **[SECURITY.md](SECURITY.md)**.
@@ -63,10 +64,11 @@ Every setting and the branding options are in **[CUSTOMIZING.md](CUSTOMIZING.md)
 | Container | Job |
 |---|---|
 | `collector` | Python. The only part holding the Sophos secret, and the only one that calls Sophos (read-only). Stores everything in SQLite (`data/dashboard.db`), keeping `RETENTION_DAYS` (90) of history; open cases are always kept. |
+| `fw-collector` | Python. Only when `FIREWALLS_ENABLED=true`: reads each listed customer's firewalls (every 15 minutes), firmware updates (every 6 hours) and the partner-wide firewall licence list (daily) with its **own** read-only key, which no other container receives. Its only Sophos calls are those three reads. Otherwise it just waits. |
 | `web` | Streamlit dashboard. Reads the database; writes only admin settings and pull requests. Has no Sophos secret. |
 | `proxy` | nginx. HTTPS only (TLS 1.2/1.3), self-signed certificate made on first start and replaceable with your own CA's, security headers, rate limits. Port 80 only redirects. |
 
-Sophos APIs used (read-only): `whoami/v1`, `partner/v1/tenants` (unless the Partner Console provides the list), `cases/v1/cases` and `detections/v1/queries/detections` (per tenant, on the tenant's regional host). Sophos marks the classic Cases and Detections REST APIs as deprecated; all Sophos calls live in `app/sophos.py` so they can move to Sophos's newer API.
+Sophos APIs used (read-only): `whoami/v1`, `partner/v1/tenants` (unless the Partner Console provides the list), `cases/v1/cases` and `detections/v1/queries/detections` (per tenant, on the tenant's regional host). With firewall monitoring on: `licenses/v1/licenses/firewalls` (partner), `firewall/v1/firewalls` and `firewall/v1/firewalls/actions/firmware-upgrade-check` (per tenant; the check only asks which updates are available, it never starts one). Sophos marks the classic Cases and Detections REST APIs as deprecated; all Sophos calls live in `app/sophos.py` so they can move to Sophos's newer API.
 
 ## Running the tests
 

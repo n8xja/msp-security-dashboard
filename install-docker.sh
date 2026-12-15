@@ -22,7 +22,7 @@ case "$ID" in
     if rpm -q podman >/dev/null 2>&1; then
       echo
       echo "Podman is installed. It clashes with Docker and will be removed."
-      read -r -p "Is anyone running containers with Podman on this server? [y/N] " answer
+      read -e -r -p "Is anyone running containers with Podman on this server? [y/N] " answer
       if [[ "$answer" =~ ^[Yy] ]]; then
         echo "Stopped. Check with whoever runs those containers first."
         exit 1

@@ -17,6 +17,17 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
+# Hidden answers can't use the line editor (read -e), so apply Backspace / Delete here: on some
+# terminals the key arrives as a ^H or ^? character instead of erasing.
+erase_keys() {
+  local in="$1" out="" c i
+  for ((i = 0; i < ${#in}; i++)); do
+    c="${in:i:1}"
+    if [[ "$c" == $'\b' || "$c" == $'\x7f' ]]; then out="${out%?}"; else out+="$c"; fi
+  done
+  printf '%s' "$out"
+}
+
 # --- Folders -----------------------------------------------------------------
 mkdir -p data certs branding
 # The dashboard runs as user number 10001 inside its containers; let it write its data folder.
@@ -80,7 +91,7 @@ echo
 old=$(current SOPHOS_CLIENT_ID)
 [[ "$old" == paste-the-client* ]] && old=""
 while true; do
-  read -r -p "1. Sophos API Client ID${old:+ [keep current]}: " answer
+  read -e -r -p "1. Sophos API Client ID${old:+ [keep current]}: " answer
   answer="${answer//[[:space:]]/}"
   if [ -z "$answer" ] && [ -n "$old" ]; then break; fi
   if [[ "$answer" =~ ^[A-Za-z0-9-]{8,80}$ ]]; then set_value SOPHOS_CLIENT_ID "$answer"; break; fi
@@ -93,6 +104,7 @@ old=$(current SOPHOS_CLIENT_SECRET)
 while true; do
   read -r -s -p "2. Sophos API Client Secret (nothing shows while you paste)${old:+ [keep current]}: " answer
   echo
+  answer=$(erase_keys "$answer")
   answer="${answer//[[:space:]]/}"
   if [ -z "$answer" ] && [ -n "$old" ]; then break; fi
   if [[ "$answer" =~ ^[A-Za-z0-9._~+/=-]{8,200}$ ]]; then
@@ -107,7 +119,7 @@ done
 old=$(current SOPHOS_CREDENTIAL_CREATED)
 default="${old:-$(date +%F)}"
 while true; do
-  read -r -p "3. Date you created the API key, like 2026-12-03 [$default]: " answer
+  read -e -r -p "3. Date you created the API key, like 2026-12-03 [$default]: " answer
   answer="${answer:-$default}"
   if [[ "$answer" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [ "$(date -d "$answer" +%F 2>/dev/null)" = "$answer" ]; then set_value SOPHOS_CREDENTIAL_CREATED "$answer"; break; fi
   echo "   Please type it as year-month-day, for example 2026-12-03."
@@ -118,7 +130,7 @@ old=$(current TZ)
 detected=$(timedatectl show -p Timezone --value 2>/dev/null || true)
 if [ -z "$old" ] || [ "$old" = "UTC" ]; then default="${detected:-UTC}"; else default="$old"; fi
 while true; do
-  read -r -p "4. Time zone for times on screen, like America/New_York [$default]: " answer
+  read -e -r -p "4. Time zone for times on screen, like America/New_York [$default]: " answer
   answer="${answer:-$default}"
   if [[ "$answer" =~ ^[A-Za-z0-9_+/-]{1,60}$ ]] && { [ "$answer" = "UTC" ] || [ -f "/usr/share/zoneinfo/$answer" ]; }; then
     set_value TZ "$answer"; break
@@ -128,7 +140,7 @@ done
 
 # 5. Dashboard name
 old=$(current BRAND_NAME)
-read -r -p "5. Name shown at the top of the dashboard [${old:-MSP Security Dashboard}]: " answer
+read -e -r -p "5. Name shown at the top of the dashboard [${old:-MSP Security Dashboard}]: " answer
 answer="${answer:-${old:-MSP Security Dashboard}}"
 answer="${answer//[^A-Za-z0-9 .&()-]/}"
 set_value BRAND_NAME "${answer:0:60}"
@@ -138,7 +150,7 @@ old=$(current SERVER_NAME)
 [ "$old" = "security-dashboard" ] && old=""
 default="${old:-$(hostname -f 2>/dev/null || hostname)}"
 while true; do
-  read -r -p "6. The server's name as people will type it in a browser [$default]: " answer
+  read -e -r -p "6. The server's name as people will type it in a browser [$default]: " answer
   answer="${answer:-$default}"
   if [[ "$answer" =~ ^[A-Za-z0-9.-]{1,253}$ ]]; then set_value SERVER_NAME "$answer"; break; fi
   echo "   Letters, numbers, dots and dashes only, for example dashboard.example.local"
@@ -155,7 +167,7 @@ for kind in HTTPS HTTP; do
   [ "$old" != "$default" ] && echo "   Port $old is already used by $(port_user "$old")."
   while true; do
     label="secure web port (https)"; [ "$kind" = HTTP ] && label="plain web port (only redirects to https)"
-    read -r -p "   ${kind} port, the ${label} [${default}]: " answer
+    read -e -r -p "   ${kind} port, the ${label} [${default}]: " answer
     answer="${answer:-$default}"
     if ! [[ "$answer" =~ ^[0-9]{1,5}$ ]] || [ "$answer" -lt 1 ] || [ "$answer" -gt 65535 ]; then
       echo "   Please type a number from 1 to 65535."; continue
@@ -198,7 +210,7 @@ echo "7. Which computers may VIEW the cases and detections pages without signing
 echo "   Type address ranges separated by commas (for example a wallboard: 10.0.20.15,"
 echo "   or a whole network: 10.0.20.0/24). Type  none  so everyone must sign in."
 while true; do
-  read -r -p "   Viewer networks [${old:-none}]: " answer
+  read -e -r -p "   Viewer networks [${old:-none}]: " answer
   answer="${answer:-${old:-none}}"
   answer="${answer//[[:space:]]/}"
   [ "$answer" = "none" ] && answer=""
@@ -222,13 +234,13 @@ echo "   If yes, the dashboard reads the customer list from it instead of from S
 # Suggest yes when the console is found next to this project, or was chosen before
 default="n"
 if [ "$old" = "console" ] || [ -f "$HOME/msp-partner-console/api-certs/api-ca.crt" ]; then default="y"; fi
-read -r -p "   Use the Partner Console? [${default^^}/$([ "$default" = y ] && echo n || echo y)] " answer
+read -e -r -p "   Use the Partner Console? [${default^^}/$([ "$default" = y ] && echo n || echo y)] " answer
 answer="${answer:-$default}"
 if [[ "$answer" =~ ^[Yy] ]]; then
   old=$(current PARTNER_CONSOLE_DIR)
   default="${old:-$HOME/msp-partner-console}"
   while true; do
-    read -r -p "   The Partner Console's folder [$default] (or n to use Sophos instead): " answer
+    read -e -r -p "   The Partner Console's folder [$default] (or n to use Sophos instead): " answer
     answer="${answer:-$default}"
     if [[ "$answer" =~ ^[Nn]$ ]]; then break; fi
     if [[ "$answer" =~ ^/[A-Za-z0-9._/-]{1,250}$ ]] && [ -f "$answer/api-certs/api-ca.crt" ]; then break; fi
@@ -249,6 +261,7 @@ if [[ "$answer" =~ ^/ ]] && [ -f "$answer/api-certs/api-ca.crt" ]; then
   while true; do
     read -r -s -p "   Paste that key (nothing shows while you paste)${old:+ [keep current]}: " answer
     echo
+    answer=$(erase_keys "$answer")
     answer="${answer//[[:space:]]/}"
     if [ -z "$answer" ] && [ -n "$old" ]; then break; fi
     if [[ "$answer" =~ ^mpc_[A-Za-z0-9_-]{8,200}$ ]]; then set_value TENANT_API_KEY "$answer"; echo "   Key saved."; break; fi
@@ -261,15 +274,80 @@ else
   set_value COMPOSE_FILE "docker-compose.yml"
 fi
 
+# 9. Firewall monitoring (its own collector and its own read-only key)
+echo
+echo "9. Firewalls: show your customers' Sophos firewalls (connection, HA, firmware updates, Flex or term)?"
+old=$(current FIREWALLS_ENABLED)
+if [ "$(current TENANT_SOURCE)" != "console" ]; then
+  echo "   This needs the customer list from the Partner Console (question 8), so it stays off."
+  set_value FIREWALLS_ENABLED false
+  set_value FW_CLIENT_ID ""
+  set_value FW_CLIENT_SECRET ""
+else
+  default="n"; [ "$old" = "true" ] && default="y"
+  read -e -r -p "   Turn on firewall monitoring? [${default^^}/$([ "$default" = y ] && echo n || echo y)] " answer
+  answer="${answer:-$default}"
+  if [[ "$answer" =~ ^[Yy] ]]; then
+    echo "   The firewall collector uses its own read-only Sophos API key, so each key can be"
+    echo "   replaced or switched off on its own (INSTALL.md, \"Turning on firewall monitoring\")."
+    echo "   Type  same  to use the key from questions 1 and 2 instead."
+    old=$(current FW_CLIENT_ID)
+    while true; do
+      read -e -r -p "   Firewall key Client ID${old:+ [keep current]}: " answer
+      answer="${answer//[[:space:]]/}"
+      if [ -z "$answer" ] && [ -n "$old" ]; then break; fi
+      if [ "$answer" = "same" ]; then
+        if ! [[ "$(current SOPHOS_CLIENT_ID)" =~ ^[A-Za-z0-9-]{8,80}$ ]] || ! [[ "$(current SOPHOS_CLIENT_SECRET)" =~ ^[A-Za-z0-9._~+/=-]{8,200}$ ]]; then
+          echo "   The key from questions 1 and 2 isn't set yet. Paste a Client ID instead."
+          continue
+        fi
+        echo "   Note: the firewall collector will then hold the same key as the main collector."
+        set_value FW_CLIENT_ID "$(current SOPHOS_CLIENT_ID)"
+        set_value FW_CLIENT_SECRET "$(current SOPHOS_CLIENT_SECRET)"
+        set_value FW_CREDENTIAL_CREATED "$(current SOPHOS_CREDENTIAL_CREATED)"
+        echo "   Using the same key."
+        break
+      fi
+      if [[ "$answer" =~ ^[A-Za-z0-9-]{8,80}$ ]]; then
+        set_value FW_CLIENT_ID "$answer"
+        oldsecret=$(current FW_CLIENT_SECRET)
+        while true; do
+          read -r -s -p "   Firewall key Client Secret (nothing shows while you paste)${oldsecret:+ [keep current]}: " answer
+          echo
+          answer=$(erase_keys "$answer")
+          answer="${answer//[[:space:]]/}"
+          if [ -z "$answer" ] && [ -n "$oldsecret" ]; then break; fi
+          if [[ "$answer" =~ ^[A-Za-z0-9._~+/=-]{8,200}$ ]]; then set_value FW_CLIENT_SECRET "$answer"; echo "   Secret saved."; break; fi
+          echo "   That doesn't look like a Client Secret. Copy it again from where you noted it."
+        done
+        default="$(current FW_CREDENTIAL_CREATED)"; default="${default:-$(date +%F)}"
+        while true; do
+          read -e -r -p "   Date you created the firewall key, like 2026-12-03 [$default]: " answer
+          answer="${answer:-$default}"
+          if [[ "$answer" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [ "$(date -d "$answer" +%F 2>/dev/null)" = "$answer" ]; then set_value FW_CREDENTIAL_CREATED "$answer"; break; fi
+          echo "   Please type it as year-month-day, for example 2026-12-03."
+        done
+        break
+      fi
+      echo "   That doesn't look like a Client ID. Copy it again from Sophos Central, or type  same."
+    done
+    set_value FIREWALLS_ENABLED true
+  else
+    set_value FIREWALLS_ENABLED false
+    set_value FW_CLIENT_ID ""          # a key that isn't used shouldn't sit in any container
+    set_value FW_CLIENT_SECRET ""
+  fi
+fi
+
 echo
 echo "Settings saved in .env (only you can read it)."
 echo
-read -r -p "Run the API probe first (recommended the first time)? [y/N] " answer
+read -e -r -p "Run the API probe first (recommended the first time)? [y/N] " answer
 if [[ "$answer" =~ ^[Yy] ]]; then
   sudo bash probe-api.sh || true
   echo
 fi
-read -r -p "Start (or restart) the dashboard now? [Y/n] " answer
+read -e -r -p "Start (or restart) the dashboard now? [Y/n] " answer
 if [[ ! "$answer" =~ ^[Nn] ]]; then
   bash start.sh
 else

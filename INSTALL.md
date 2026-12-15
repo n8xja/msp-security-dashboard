@@ -242,7 +242,7 @@ The probe asks Sophos what your read-only key can see and prints **only status c
 
 ### The firewall probe (before turning on firewall monitoring)
 
-Firewall monitoring is being added. Before it's built further, this check finds out what your read-only key can see about firewalls:
+Before turning on firewall monitoring, this check shows what your read-only key can see about firewalls:
 
 ```
 cd ~/msp-security-dashboard
@@ -253,7 +253,23 @@ It reads your partner-wide firewall licence list, then up to 3 customers that ha
 
 The last line looks like `Result.... licences OK, firewalls OK, firmware check OK, group sync OK, alerts OK`. The copy is saved in `probe-firewalls-output.txt`. Paste everything into the chat.
 
-**What `firmware check NOT allowed` means:** your read-only key isn't allowed to ask about firmware updates. That's expected to be possible; if it isn't, the next step will explain which role a second key for firewalls needs.
+**What `firmware check NOT allowed` means:** your read-only key isn't allowed to ask about firmware updates. A read-only partner key has been enough so far; if yours says this, send us the output.
+
+### Turning on firewall monitoring
+
+The firewall collector (`fw-collector`) reads your customers' firewalls: whether they're connected, high-availability (HA) faults, which firmware updates are available, and whether each is on Flex, term or trial licensing. It needs two things:
+
+1. **The customer list from the Partner Console** (question 8 answered `y`). Firewalls are only read for customers the console lists. Sophos's own tenant list is never used for them.
+2. **A read-only API key of its own.** Make a second key exactly as in **Step 1**, named `Security dashboard firewalls`, with the same **read-only** role. A separate key means you can replace or switch off either one without touching the other. (If you'd rather not, setup lets you type `same` to reuse the first key.)
+
+Then run `bash setup.sh` again. Press **Enter** to keep your earlier answers, and at question 9 answer `y`, then paste the new key's Client ID, its secret, and the date you made it. Setup restarts the dashboard.
+
+**What to check:**
+- `bash status.sh` lists `fw-collector` as running. Its recent lines say "Firewall collector started".
+- After a few minutes, **Data status** shows rows for **Firewall licences**, **Firewalls** and **Firmware updates**, each with a time under "Last successful pull". Customers Sophos refused are listed under "skipped", with "firewalls" in the What column.
+- `bash show-firewall.sh SERIAL` (a serial number from Sophos Central) prints everything stored about that firewall: connection, HA, the firmware updates offered, and its licences (Flex, term or trial). The output contains the firewall's public addresses, so treat it as confidential.
+
+The Firewalls page itself comes in the next update.
 
 ---
 
@@ -319,6 +335,7 @@ All commands are run from the project folder: first type `cd ~/msp-security-dash
 | See the audit log | `bash audit.sh` |
 | Check nobody has tampered with the audit log | `bash audit.sh verify` |
 | See everything stored about one customer | `bash show-tenant.sh "part of their name"` (confidential output) |
+| See everything stored about one firewall | `bash show-firewall.sh SERIAL` (confidential output) |
 | Check what the Sophos key can reach | `sudo bash probe-api.sh` |
 
 The dashboard starts by itself after the server reboots.

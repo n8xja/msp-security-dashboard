@@ -140,3 +140,10 @@ def test_refused_attempts_are_audited_at_most_once_a_minute(data_dir, monkeypatc
 def test_usernames_are_restricted():
     assert users.valid_username("pat.smith@example.com")
     assert not users.valid_username("Pat") and not users.valid_username("a**b") and not users.valid_username("x\x1b[2J")
+
+
+def test_backspace_typed_as_a_character_still_erases():
+    # some terminals send ^H (or ^?) that the server doesn't treat as Backspace
+    assert users.erase_keys("pass\x08\x08ss\x7fwd") == "paswd"
+    assert users.erase_keys("\x08\x7fok") == "ok"
+    assert users.erase_keys(None) == ""

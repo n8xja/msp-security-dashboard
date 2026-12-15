@@ -28,6 +28,12 @@ import secrets
 import sys
 import tempfile
 import threading
+
+if sys.stdin and sys.stdin.isatty():
+    try:
+        import readline  # noqa: F401  (gives input() working Backspace and arrow keys on any terminal)
+    except ImportError:      # pragma: no cover
+        pass
 import time
 import uuid
 from collections import defaultdict, deque
@@ -57,6 +63,27 @@ LEGACY = {"admin": ROLES}
 ISSUER = "Security Dashboard"
 USERNAME = re.compile(r"[a-z0-9._@-]{1,100}")
 RECOVERY_ITERATIONS = 100_000
+
+def erase_keys(text):
+    """Applies Backspace (^H) and Delete (^?) typed where the terminal didn't: some terminals send
+    the other key than the server expects, so the key arrives as a character instead of erasing."""
+    out = []
+    for ch in text or "":
+        if ch in "\b\x7f":
+            if out:
+                out.pop()
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def ask(prompt):
+    return erase_keys(input(prompt))
+
+
+def ask_secret(prompt):
+    return erase_keys(getpass.getpass(prompt))
+
 
 log = logging.getLogger("signin")
 if not log.handlers:
@@ -388,7 +415,7 @@ def _ask_roles(name):
     for i, r in enumerate(ADMIN_ROLES, 1):
         print(f"  {i}. {ROLE_NAMES[r]:<18} {ROLE_HELP[r]}")
     while True:
-        ans = input("Type the numbers (for example 1,3), 'all', or press Enter for none: ").strip().lower()
+        ans = ask("Type the numbers (for example 1,3), 'all', or press Enter for none: ").strip().lower()
         if ans in ("", "none"):
             return ["viewer"]
         if ans == "all":
@@ -403,14 +430,14 @@ def _ask_roles(name):
 
 def _ask_password(name):
     while True:
-        p1 = getpass.getpass(f"Password for {name} ({MIN_LENGTH} to {MAX_BYTES} characters; nothing shows as you type): ")
+        p1 = ask_secret(f"Password for {name} ({MIN_LENGTH} to {MAX_BYTES} characters; nothing shows as you type): ")
         if len(p1) < MIN_LENGTH:
             print(f"That is shorter than {MIN_LENGTH} characters. Please try again.")
             continue
         if len(p1.encode()) > MAX_BYTES:
             print(f"That is longer than {MAX_BYTES} characters. Please try again.")
             continue
-        if getpass.getpass("Type the same password again: ") != p1:
+        if ask_secret("Type the same password again: ") != p1:
             print("The two passwords did not match. Please try again.")
             continue
         return bcrypt.hashpw(p1.encode(), bcrypt.gensalt()).decode()
@@ -430,7 +457,7 @@ def _setup_mfa(u, name):
         print("  (QR code could not be drawn here; use the key below)")
     print(f"\n  Can't scan? Choose 'Enter a setup key' and type:  {secret}\n")
     for _ in range(3):
-        code = input("  3. Type the 6-digit code the app now shows: ").strip().replace(" ", "")
+        code = ask("  3. Type the 6-digit code the app now shows: ").strip().replace(" ", "")
         if pyotp.TOTP(secret).verify(code, valid_window=1):
             break
         print("  That code didn't match. Check the phone's clock is right, and try the newest code.")
@@ -526,7 +553,7 @@ def main():
         print(f"{name} already exists. To change their password:  bash add-user.sh --password {name}")
         sys.exit(1)
     if not any("super_admin" in roles_of(x) for x in users.values()):
-        ans = input(f"Nobody can manage roles yet. Give {name} every role, including Super admin? [Y/n] ")
+        ans = ask(f"Nobody can manage roles yet. Give {name} every role, including Super admin? [Y/n] ")
         roles = list(ROLES) if ans.strip().lower() in ("", "y", "yes") else _ask_roles(name)
     else:
         roles = _ask_roles(name)

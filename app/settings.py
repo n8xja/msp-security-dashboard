@@ -53,6 +53,8 @@ SPECS = [
     Spec("CASES_EVERY_MINUTES", "Schedule", "Pull cases every (minutes)", "int", 5, 1, 1440),
     Spec("DETECTIONS_EVERY_MINUTES", "Schedule", "Pull detections every (minutes)", "int", 15, 1, 1440),
     Spec("TENANTS_EVERY_HOURS", "Schedule", "Pull the customer list every (hours)", "int", 24, 1, 168),
+    Spec("FIREWALLS_EVERY_MINUTES", "Schedule", "Pull the firewall list every (minutes)", "int", 15, 5, 1440),
+    Spec("FIRMWARE_EVERY_HOURS", "Schedule", "Check firewalls for firmware updates every (hours)", "int", 6, 1, 168),
     Spec("CASES_CLOSED_DAYS", "What the pages show", "Show closed cases for (days)", "int", 7, 0, 365),
     Spec("DETECTIONS_DAYS", "What the pages show", "Collect detections from the last (days)", "int", 1, 1, 30),
     Spec("RETENTION_DAYS", "What the pages show", "Keep cases and detections for (days)", "int", 90, 7, 3650),
