@@ -5,7 +5,7 @@ Everything company-specific lives in two places on your server, and neither is e
 - **`.env`**, the settings file. `bash setup.sh` fills in the important lines by asking questions. For the rest: `nano .env`, change the line, save (**Ctrl + O**, **Enter**), exit (**Ctrl + X**), then `bash start.sh`.
 - **`branding/`**, a folder for your logo and icon files.
 
-Any setting you leave out uses its default. A setting that is filled in but not valid is **not** silently ignored: it is listed on the **Admin: Setup and audit** page and in the collector's log (`bash status.sh`), and the default is used until you fix it.
+Any setting you leave out uses its default. A setting that is filled in but not valid is **not** silently ignored: it is listed on the **Admin: Settings and audit** page and in the collector's log (`bash status.sh`), and the default is used until you fix it.
 
 After an update, run `bash setup.sh`: it adds any new settings to your `.env` with their defaults, without changing the ones you have.
 
@@ -16,7 +16,7 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 | `SOPHOS_CLIENT_ID` | `paste-the-client-id-here` | Your read-only Sophos Central Partner API client ID. Asked by setup.sh. |
 | `SOPHOS_CLIENT_SECRET` | `paste-the-client-secret-here` | Its secret. Only the collector and the probe receive it; screens show it only as set or missing. Asked by setup.sh. |
 | `SOPHOS_CREDENTIAL_CREATED` | (empty) | The date the key was made (YYYY-MM-DD). Sophos keys last 36 months; the Setup page warns you before then. |
-| `CREDENTIAL_WARN_DAYS` | `60` | How many days before the key expires the warning starts. |
+| `CREDENTIAL_WARN_DAYS` | `60` | How many days before the key expires the warning starts. Set on the web page (see below). |
 
 ## Web address and who can see it
 
@@ -38,6 +38,16 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 | `TENANT_API_URL` | `https://partner-console-api:8443` | The Tenant API's address on the private network. Change only if the console's `.env` sets `TENANT_API_HOSTNAME`. |
 | `TENANT_API_NETWORK` | `partner-api` | The console's private network. Change only if the console's `.env` sets it differently. |
 | `COMPOSE_FILE` | `docker-compose.yml` | Set by setup.sh: adds `docker-compose.console.yml` when the console is used. Don't change by hand. |
+
+## Settings you change on the web page
+
+The settings in the next three tables (schedules, what the pages show, the Managed product codes) and `CREDENTIAL_WARN_DAYS` are **no longer set in `.env`**. Someone with the **Settings admin** role changes them on **Admin → Settings and audit**: type the new value and press **Save settings**. They're kept in the database and used from the next page load or collector pass, with no restart. The **Managed rule** product codes can only be changed by a **Super admin**, because they decide which customers are pulled and who counts as Managed. Every change is in the audit log with the old and new value. If any value is wrong, nothing is saved and the page says which one and why.
+
+Next to each setting the page says where its value comes from now: **saved** (on that page), **.env** (an older line still in the settings file), or **default**.
+
+**After updating from an older version:** if your `.env` still sets one of these to something other than the default, it is copied to the database the first time the dashboard starts, so nothing changes. The page then lists the `.env` lines that can be removed (they do nothing any more). The dashboard never edits `.env` itself.
+
+Everything else on this page (secrets, the server name and ports, who may view without signing in, sign-in rules, branding, the customer-list source) stays in `.env`, because the dashboard needs it to start or because it decides who may see it.
 
 ## How often data is pulled from Sophos
 

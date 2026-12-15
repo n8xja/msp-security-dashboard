@@ -28,7 +28,7 @@ def test_sign_in_needs_password_and_code(data_dir):
     acc, msg = users.attempt("pat", "correct horse battery", "000000", "10.0.0.9")
     assert acc is None
     acc, msg = users.attempt("PAT", "correct horse battery", code, "10.0.0.9")
-    assert acc == {"id": "id-pat", "username": "pat", "roles": ["viewer", "admin"], "method": "local"}
+    assert acc == {"id": "id-pat", "username": "pat", "roles": list(users.ROLES), "method": "local"}  # old "admin" = every role
     # the same code can't be used twice
     acc, _ = users.attempt("pat", "correct horse battery", code, "10.0.0.9")
     assert acc is None

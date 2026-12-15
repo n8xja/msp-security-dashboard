@@ -122,3 +122,42 @@ def display():
 - Every change is recorded in the audit log, with who made it.
 - Until this page is first saved, the words come from the settings file (.env).
 """
+
+
+def setup():
+    return """
+**What this does:** checks the settings file, holds the settings you can change here, and shows the audit log.
+
+- **Setup check (.env):** the values the dashboard needs to start (Sophos key, server name and ports,
+  branding, who may view without signing in, sign-in rules). These stay in the .env file on the server
+  on purpose, so nobody can loosen them from a web page. Change them with  bash setup.sh  or by editing .env.
+- **Settings:** schedules, day counts, wallboard sizes and the product codes behind the Managed rule.
+  They are saved in the database and used from the next page load or collector pass, with no restart.
+  The Managed rule product codes can only be changed by a super admin. Each one says where its value comes from now: *saved* (here), *.env* (an older line still in the
+  settings file) or *default*. Nothing is saved if any value is invalid.
+- On the first start after an update, settings still in .env are copied here once, so nothing changes.
+  This page then lists the .env lines you can delete.
+- **Audit log:** every sign-in, role change, setting change and Pull now, newest first. The integrity
+  check proves nobody has edited or removed entries.
+- Needs the Settings admin role.
+"""
+
+
+def users_page():
+    from . import users
+    roles = "\n".join(f"- **{users.ROLE_NAMES[r]}:** {users.ROLE_HELP[r]}" for r in users.ROLES)
+    return f"""
+**What this does:** chooses what each person may do. Tick a box to give a role, untick to take it away.
+
+{roles}
+
+- A person can have several roles, and every role can also view the pages. An account with no roles
+  at all sees nothing more than a screen on the viewer networks would.
+- Every role except Viewer needs the authenticator-app code at sign-in.
+- Changes apply on the person's next click. Every change is written to the audit log.
+- You can't change your own roles here, and the last super admin can't be removed. Accounts are added,
+  reset and removed only on the server:  bash add-user.sh NAME  (and  bash add-user.sh --roles NAME
+  if every super admin is locked out).
+- Firewall manager covers every customer except the ones a super admin has hidden on Admin: Customers.
+  (The firewall pages arrive in a later update.)
+"""

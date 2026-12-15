@@ -85,7 +85,7 @@ def test_sign_in_flow_gives_admin_pages(app_env, monkeypatch):
 
 
 @pytest.mark.parametrize("page", ["page_cases", "page_detections", "page_status", "page_tenants", "page_setup",
-                                  "page_display", "page_sign_in"])
+                                  "page_display", "page_users", "page_sign_in"])
 def test_every_page_renders_for_admin(app_env, monkeypatch, page):
     """Runs each page on its own, signed in as an administrator, from outside the viewer networks."""
     make_user()
@@ -105,7 +105,8 @@ d.{page}()
     assert not at.exception, at.exception
     titles = " ".join(t.value for t in at.title)
     assert titles
-    if page in ("page_cases", "page_detections", "page_status", "page_tenants", "page_display"):
+    if page in ("page_cases", "page_detections", "page_status", "page_tenants", "page_display", "page_setup",
+                "page_users"):
         assert any("About this page" in e.label for e in at.expander)
     if page == "page_status":
         assert [b.label for b in at.button] == ["Pull tenants", "Pull cases", "Pull detections", "Pull everything"]

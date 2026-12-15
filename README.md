@@ -11,10 +11,11 @@ A self-hosted web console for Sophos Central MSP partners. It reads every custom
 | **Open cases** | Every open case plus those closed in the last 7 days, managed customers first, then most severe and oldest. Customer, group, severity, status, who handles it (Sophos MDR or your team), assignee, opened, updated, age and case ID. Tiles for open, critical, high and recently closed. Filters by customer, group and severity. |
 | **Detections** | The last 24 hours. Sophos's 0-10 score is named critical, high, medium or low; high and critical are shown by default. Rule, device, attack type and MITRE tactic. User names, command lines and locations stay on the server and are never shown. |
 | **Wallboards** (`/wall-cases`, `/wall-detections`) | For a TV in the SOC: dark, large print, no menus, refreshes itself every 30 seconds, so a screen in kiosk mode needs no clicks. Severity tiles, then one line per customer, worst first; customers with nothing open are counted, not listed. A red banner appears if the data stops updating. |
-| **Data status** | When tenants, cases and detections were last pulled, which customers Sophos refused and why. Administrators get **Pull now** buttons. |
-| **Admin: Customers** | Hide a customer from every page (it's no longer pulled at all), or override Managed / Monitor only. Shows both the automatic result and the override. |
+| **Data status** | When tenants, cases and detections were last pulled, which customers Sophos refused and why. People with the Data operator role get **Pull now** buttons. |
+| **Admin: Customers** | Super admins hide a customer from every page (it's no longer pulled at all); customer managers override Managed / Monitor only. Shows both the automatic result and the override. |
 | **Admin: Columns and labels** | Choose, rename and order the columns of the Open cases and Detections pages (Download CSV follows), and name the Managed / Monitor only and Handled by groups. Every change is in the audit log. |
-| **Admin: Setup and audit** | Settings checklist, Sophos key age, viewer networks, and the tamper-evident audit log with its integrity check. |
+| **Admin: Settings and audit** | The settings you can change on the web (schedules, day counts, wallboard sizes, the Managed product codes), the `.env` setup check, Sophos key age, viewer networks, and the tamper-evident audit log with its integrity check. |
+| **Admin: Users and roles** | Super admins tick which roles each person has (see Roles below). Accounts themselves are still added only on the server. |
 
 Every page has an **About this page** box saying what's included and, as important, what's left out. The cases, detections and audit tables have a Download CSV button (every cell guarded against spreadsheet formula injection). Open pages refresh their tables in place every few minutes. Light and dark themes in your brand colour.
 
@@ -24,6 +25,19 @@ Every page has an **About this page** box saying what's included and, as importa
 - **Pulls:** cases every 5 minutes (only cases changed since the last pull), detections every 15 minutes, tenant list every 24 hours. All three can be changed, and administrators can pull now.
 - **Customer list from your Partner Console (optional):** if the server also runs the [MSP Partner Console](https://github.com/n8xja/msp-partner-console) with its Tenant API on, the customer list and customer groups come from it instead of Sophos, over a private Docker network. Product codes for the Managed rule come from the console too once it sends them; until then they are read from Sophos (about 2 calls a day). Customers Sophos refuses are skipped, and a **Customer group** filter appears on the pages. `bash setup.sh` asks.
 - **Who can look:** everyone must sign in, unless they're on an address listed in `VIEWER_NETWORKS` (for example a wallboard). Admin pages always need sign-in **and** an authenticator code.
+- **Roles** are tick boxes, so each person gets only what they need. Every role except Viewer needs the authenticator code; every change is in the audit log.
+
+  | Role | May |
+  |---|---|
+  | Viewer | See Cases, Detections, the wallboards and Data status |
+  | Firewall manager | Set each customer's firewall Managed / Monitor only flag (firewall pages arrive in a later update) |
+  | Customer manager | Set the Cases and Detections Managed / Monitor only override |
+  | Data operator | Use the Pull now buttons |
+  | Settings admin | Change settings, columns and labels; read the audit log |
+  | Super admin | Hide or show customers; give and take away roles (not their own) |
+
+  Accounts made before roles existed as "admin" keep every role.
+- **Settings:** values the dashboard needs to start (secrets, server name and ports, who may view without signing in, sign-in rules, branding) stay in `.env`. Everything else is changed on **Admin: Settings and audit** and kept in the database, with no restart.
 - **Hidden** and inactive customers are never pulled. Customers that refuse partner access are skipped, named on Data status, and tried again next time.
 
 ## Install
@@ -35,7 +49,7 @@ Every page has an **About this page** box saying what's included and, as importa
 | `sudo bash install-docker.sh` | Installs Docker from Docker's official source |
 | `bash setup.sh` | Asks for your Sophos key, time zone, dashboard name, server name and viewer networks; writes `.env`; starts the dashboard; creates your admin account |
 | `bash start.sh` / `stop.sh` / `status.sh` | Start (or apply settings), stop, show state and recent messages |
-| `bash add-user.sh NAME` | Add a person (password + authenticator app); also `--password`, `--reset-mfa`, `--remove`, `--list` |
+| `bash add-user.sh NAME` | Add a person (password + authenticator app, and which roles); also `--roles`, `--password`, `--reset-mfa`, `--remove`, `--list` |
 | `bash update.sh` | Get the newest version and rebuild with fresh base images |
 | `bash open-firewall.sh` | Open the ports in firewalld or ufw |
 | `bash audit.sh` / `audit.sh verify` | Show the audit log / check it hasn't been tampered with |

@@ -42,8 +42,10 @@ browsers ──HTTPS──▶ proxy (nginx) ──▶ web (Streamlit) ──read
 - Streamlit: XSRF protection on, tiny upload limit, file watcher off, usage statistics off, error details limited to the error type.
 - No default accounts, passwords, keys or certificates. Accounts are created only on the server's command line.
 - Sessions end after `SESSION_IDLE_MINUTES` (30) without a click, and immediately when an account is removed. Role changes take effect on the next click. Admin actions are re-checked on the server when they happen, not just hidden.
+- Roles are separate tick boxes (Viewer, Firewall manager, Customer manager, Data operator, Settings admin, Super admin), read fresh from `users.json` on every click. Only a super admin changes roles, never their own, and the last super admin can't be removed; `add-user.sh --roles` on the server is the break-glass way back. An account with every role taken away sees no more than a viewer-network screen.
+- Settings that decide who may see the dashboard (`VIEWER_NETWORKS`, sign-in and lockout limits, session timeout), secrets, the server name and ports stay in `.env`, so nobody can loosen them from a web page. Only schedules, day counts, wallboard sizes and product codes are changed on the web (Settings admin role), each one validated and audit-logged.
 - Collect only what's needed: hidden customers aren't pulled; data older than `RETENTION_DAYS` (90) is deleted; sensitive detection details are stored but never displayed.
-- Logging on by default: sign-ins, failures, lockouts, sign-outs, account and MFA changes, customer setting changes, column and label changes and pull requests, kept indefinitely in the audit log. INSTALL.md explains how to review it.
+- Logging on by default: sign-ins, failures, lockouts, sign-outs, account and MFA changes, customer setting changes, role changes, setting changes, column and label changes and pull requests, kept indefinitely in the audit log. INSTALL.md explains how to review it.
 
 ## Known limitations and trade-offs
 
