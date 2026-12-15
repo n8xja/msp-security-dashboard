@@ -27,7 +27,7 @@ def test_cases_incremental_after_first_pull(filled, monkeypatch):
     collector.pull_cases(api, filled, now=NOW + dt.timedelta(minutes=5))
     after = {c[1]: c[2] for c in api.calls}
     # second pull asks only for changes since the last one (minus a 10-minute overlap)
-    assert after["t-flex-mdr"] == "2026-12-03T19:50:00.000Z"
+    assert after["t-flex-mdr"] == (NOW - dt.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def test_hidden_tenant_not_pulled(filled, monkeypatch):
@@ -45,7 +45,7 @@ def test_detections_window_first_pull_then_since_last(filled, monkeypatch):
     api = FakeApi()
     collector.pull_detections(api, filled, now=NOW + dt.timedelta(minutes=15))
     since = {c[1]: c[2] for c in api.calls}
-    assert since["t-flex-xdr"] == "2026-12-03T19:50:00.000Z"
+    assert since["t-flex-xdr"] == (NOW - dt.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def test_schedule_and_manual_requests(con, monkeypatch):

@@ -4,6 +4,7 @@ data
 certs
 branding
 probe-output.txt
+probe-firewalls-output.txt
 .git
 tests
 __pycache__

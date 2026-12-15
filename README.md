@@ -40,7 +40,7 @@ Every page has an **About this page** box saying what's included and, as importa
 | `bash open-firewall.sh` | Open the ports in firewalld or ufw |
 | `bash audit.sh` / `audit.sh verify` | Show the audit log / check it hasn't been tampered with |
 | `bash show-tenant.sh NAME` | Everything stored about one customer and how the rules read it |
-| `sudo bash probe-api.sh` | Check what your read-only key can reach (safe-to-share output) |
+| `sudo bash probe-api.sh` | Check what your read-only key can reach (safe-to-share output); `--firewalls` checks firewalls, firewall licences, firmware updates and firewall alerts |
 
 Every setting and the branding options are in **[CUSTOMIZING.md](CUSTOMIZING.md)**. Security design and how to report a problem: **[SECURITY.md](SECURITY.md)**.
 

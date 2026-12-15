@@ -7,7 +7,8 @@ from app import config, db
 from app.sophos import SophosError
 
 UTC = dt.timezone.utc
-NOW = dt.datetime(2026, 12, 3, 20, 0, tzinfo=UTC)
+# Relative to today: the pages use the real clock, so fixed dates would age out of the windows
+NOW = dt.datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
 HOST = "https://api-us01.central.sophos.com"
 
 
