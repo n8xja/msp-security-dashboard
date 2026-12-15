@@ -100,7 +100,7 @@ def table(df, name, hide=(), page=None):
         sev = next((c["label"] for c in cols if c["key"] == "Severity" and c["show"]), None)
         shown = display.apply(shown, cols)
     styled = shown.style.apply(sev_style, subset=[sev]) if sev in shown.columns else shown
-    st.dataframe(styled, use_container_width=True, hide_index=True)
+    st.dataframe(styled, width="stretch", hide_index=True)
     st.download_button("Download CSV", views.safe_csv(shown), file_name=f"{name}.csv", mime="text/csv",
                        key=f"dl-{name}")
 
@@ -242,7 +242,7 @@ def page_status():
                                                               ("Overdue" if s["overdue"] else "OK")),
                  "Next scheduled": s["next"], "Last result": s["last_message"]}
                 for k, s in status.items()]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
         st.caption(f"Customer list comes from: {views.tenant_source(con())}"
                    + (" (TENANT_SOURCE=console)" if config.TENANT_SOURCE == "console" else ""))
         t = status["tenants"]
@@ -264,7 +264,7 @@ def page_status():
         cols = st.columns(4)
         for i, kind in enumerate(["tenants", "cases", "detections", "all"]):
             label = "Pull everything" if kind == "all" else f"Pull {kind}"
-            if cols[i].button(label, key=f"pull-{kind}", use_container_width=True):
+            if cols[i].button(label, key=f"pull-{kind}", width="stretch"):
                 acc = need("data_operator")    # re-check on the server at the moment of the click
                 db.request_pull(con(), kind, acc["username"])
                 audit.record("pull requested", acc, IP, kind=kind)
@@ -276,7 +276,7 @@ def page_status():
                                                ("firewalls", "Pull firewalls"),
                                                ("firmware", "Check firmware now"),
                                                ("fw_all", "Pull all firewall data")]):
-                if cols[i].button(label, key=f"pull-{kind}", use_container_width=True):
+                if cols[i].button(label, key=f"pull-{kind}", width="stretch"):
                     acc = need("data_operator")    # re-check on the server at the moment of the click
                     db.request_pull(con(), kind, acc["username"])
                     audit.record("pull requested", acc, IP, kind=kind)
@@ -298,7 +298,7 @@ def page_tenants():
     view = df[df["Customer"].str.contains(q, case=False, regex=False)] if q else df
     edited = st.data_editor(
         view[["tenant_id", "Customer", "Billing", "Status", "Automatic", "Override", "Show", "Changed by", "Changed"]],
-        hide_index=True, use_container_width=True, key=f"tenant_editor-{q}",
+        hide_index=True, width="stretch", key=f"tenant_editor-{q}",
         disabled=["tenant_id", "Customer", "Billing", "Status", "Automatic", "Changed by", "Changed"]
         + ([] if can_override else ["Override"]) + ([] if can_hide else ["Show"]),
         column_config={
@@ -371,7 +371,7 @@ def page_display():
         frame = pd.DataFrame([{"Column": x["key"], "Show": x["show"], "Name shown": x["label"], "Order": i + 1}
                               for i, x in enumerate(cols)])
         edited = st.data_editor(
-            frame, hide_index=True, use_container_width=True, key=f"display-{page}", disabled=["Column"],
+            frame, hide_index=True, width="stretch", key=f"display-{page}", disabled=["Column"],
             column_config={"Name shown": st.column_config.TextColumn(max_chars=display.MAX_LABEL, required=True),
                            "Order": st.column_config.NumberColumn(min_value=1, max_value=99, step=1, required=True)})
         a, b = st.columns(2)
@@ -506,7 +506,7 @@ def page_users():
     shown_before = st.session_state.get("users_shown")     # what the person saw and ticked against
     st.session_state["users_shown"] = frame.to_dict("records")
     edited = st.data_editor(
-        frame, hide_index=True, use_container_width=True, key="users_editor",
+        frame, hide_index=True, width="stretch", key="users_editor",
         disabled=["Account", "MFA", "Disabled"],
         column_config={users.ROLE_NAMES[r]: st.column_config.CheckboxColumn(help=users.ROLE_HELP[r])
                        for r in users.ROLES})
