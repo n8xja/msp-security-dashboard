@@ -9,7 +9,7 @@ def by_id(tid):
 def test_managed_rule_flex_with_xdr_or_mdr_only():
     assert rules.auto_managed(by_id("t-flex-mdr"))
     assert rules.auto_managed(by_id("t-flex-xdr"))
-    assert not rules.auto_managed(by_id("t-flex-edr"))      # EDR alone doesn't count (Tony's decision)
+    assert not rules.auto_managed(by_id("t-flex-edr"))      # EDR alone doesn't count (by design)
     assert not rules.auto_managed(by_id("t-term-mdr"))      # Term customers are monitor only
     assert not rules.auto_managed(by_id("t-fw-only"))
 

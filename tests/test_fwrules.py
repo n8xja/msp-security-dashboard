@@ -127,3 +127,61 @@ def test_whole_app_renders_with_firewalls_on_and_off(app_env, monkeypatch):
     at = run(monkeypatch=monkeypatch)
     assert not at.exception
 
+
+
+# -------------------------------------------------------------- wallboard --
+def test_firewall_wallboard_lists_attention_and_hides_serials_and_addresses(con, monkeypatch):
+    from app import views, wallboard
+    monkeypatch.setattr(config, "FIREWALLS_ENABLED", True)
+    fill(con, monkeypatch)
+    con.execute("UPDATE firewalls SET name='<script>alert(1)</script>' WHERE id=?", (fid(3),))
+    con.commit()
+    df = fwrules.firewalls(con, now=NOW)
+    page = wallboard.firewall_page(df, views.pull_status(con), "https://dash.example.test/wall-firewalls",
+                                   now=NOW, rows=2)
+    assert "&lt;script&gt;" in page and "<script>" not in page
+    assert "S9" not in page and "192.0.2.10" not in page                      # no serials or IP addresses
+    assert "and 1 more needing attention" in page and "1 firewall(s) connected, up to date" in page
+    assert "<b>1</b>Disconnected" in page and "<b>4</b>Total firewalls" in page
+    empty = wallboard.firewall_page(df.iloc[0:0], views.pull_status(con), now=NOW)
+    assert "Every firewall is connected and up to date" in empty
+
+
+def test_firewall_wallboard_renders_for_the_viewer_network(app_env, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    import ipaddress
+    fill(app_env, monkeypatch)
+    monkeypatch.setattr(config, "FIREWALLS_ENABLED", True)
+    monkeypatch.setattr(access, "client_ip", lambda headers: "10.0.20.15")
+    monkeypatch.setattr(config, "VIEWER_NETWORKS", [ipaddress.ip_network("10.0.20.0/24")])
+    at = AppTest.from_string("import importlib, app.dashboard as d\nd = importlib.reload(d)\nd.page_wall_firewalls()",
+                             default_timeout=90)
+    at.run()
+    assert not at.exception
+    assert any("NEEDS ATTENTION" in str(h.proto) for h in at.get("html"))
+
+
+def _wall_paths(monkeypatch, ip, enabled):
+    """The url paths the app offers this screen (captured from st.navigation)."""
+    import streamlit as st
+    from tests.test_pages import run
+    seen = []
+
+    class Nav:
+        def run(self):
+            pass
+
+    def fake(pages, **kw):
+        seen.extend(p.url_path for group in pages.values() for p in group)
+        return Nav()
+    monkeypatch.setattr(st, "navigation", fake)
+    monkeypatch.setattr(config, "FIREWALLS_ENABLED", enabled)
+    at = run(ip=ip, monkeypatch=monkeypatch)
+    assert not at.exception
+    return seen
+
+
+def test_firewall_wallboard_only_for_viewers_and_only_when_on(app_env, monkeypatch):
+    assert "wall-firewalls" in _wall_paths(monkeypatch, "10.0.20.15", True)
+    assert "wall-firewalls" not in _wall_paths(monkeypatch, "10.0.20.15", False)   # monitoring off
+    assert "wall-firewalls" not in _wall_paths(monkeypatch, "192.168.1.5", True)   # not a viewer network

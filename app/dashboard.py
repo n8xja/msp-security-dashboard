@@ -228,8 +228,9 @@ def page_detections():
     footer()
 
 
-FW_TINT = {0: "background-color: #fde2e2", 1: "background-color: #fde2e2", 2: "background-color: #fff1d6",
-           3: "background-color: #fffbe0"}
+# See-through tints (like RED/AMBER above) so the theme's own text colour stays readable
+# in both light and dark themes. Solid light colours made white dark-theme text hard to read.
+FW_TINT = {0: RED, 1: RED, 2: AMBER, 3: "background-color:rgba(230,200,40,0.12)"}
 
 
 def page_firewalls():
@@ -731,6 +732,24 @@ def wall(kind):
     body()
 
 
+@st.cache_data(ttl=config.WALL_REFRESH_SECONDS, show_spinner=False)
+def wall_fw_data():
+    """Worked out once per refresh however many screens are open."""
+    return fwrules.firewalls(con()), views.pull_status(con())
+
+
+def page_wall_firewalls():
+    """The firewall wallboard: same kiosk rules as the others (viewer networks, no clicks)."""
+    st.html(wallboard.CSS)
+
+    @st.fragment(run_every=f"{config.WALL_REFRESH_SECONDS}s")
+    def body():
+        still_allowed()
+        df, status = wall_fw_data()
+        st.html(wallboard.firewall_page(df, status, _wall_address("wall-firewalls")))
+    body()
+
+
 def page_wall_cases():
     wall("cases")
 
@@ -758,6 +777,9 @@ def main():
         pages["Wallboard (TV screens)"] = [
             st.Page(page_wall_cases, title="Cases wall", icon="📺", url_path="wall-cases"),
             st.Page(page_wall_detections, title="Detections wall", icon="📺", url_path="wall-detections")]
+        if config.FIREWALLS_ENABLED:
+            pages["Wallboard (TV screens)"].append(
+                st.Page(page_wall_firewalls, title="Firewalls wall", icon="📺", url_path="wall-firewalls"))
     admin = []
     if roles & {"customer_manager", "super_admin"}:
         admin.append(st.Page(page_tenants, title="Customers", icon="🏢", url_path="admin-customers"))

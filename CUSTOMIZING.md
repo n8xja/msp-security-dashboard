@@ -72,7 +72,7 @@ Everything else on this page (secrets, the server name and ports, who may view w
 | `FW_STALE_HOURS` | `24` | Firewalls page: "(late)" when a firewall hasn't reported its licences to Sophos for this long. |
 | `FIRMWARE_EVERY_HOURS` | `6` | With firewall monitoring on: how often firewalls are checked for firmware updates (1 to 168). The check only asks; it never starts an update. |
 | `PAGE_REFRESH_MINUTES` | `5` | How often open pages refresh their tables in place (no browser reload). 0 turns it off. |
-| `WALL_REFRESH_SECONDS` | `30` | How often the wallboard pages (`/wall-cases`, `/wall-detections`) refresh, 10 to 600. They only read the dashboard's own database, never Sophos. |
+| `WALL_REFRESH_SECONDS` | `30` | How often the wallboard pages (`/wall-cases`, `/wall-detections`, `/wall-firewalls`) refresh, 10 to 600. They only read the dashboard's own database, never Sophos. |
 | `WALL_ROWS` | `14` | How many customers a wallboard lists (3 to 50). Fourteen fit a 1080p or 4K TV; the rest are counted on an "and N more" line. |
 
 ## What the pages show

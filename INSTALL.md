@@ -342,17 +342,18 @@ The dashboard starts by itself after the server reboots.
 
 ### Putting a wallboard on a TV
 
-There are two wallboard pages, one per screen:
+There are two wallboard pages (three with firewall monitoring on), one per screen:
 
 - `https://<server address>/wall-cases`: open cases, by customer
 - `https://<server address>/wall-detections`: detections from the last 24 hours, by customer
+- `https://<server address>/wall-firewalls`: firewalls that need attention (only when firewall monitoring is on)
 
 1. Give the TV's computer (or stick) a fixed address on your network, for example `10.0.20.15`.
 2. Run `bash setup.sh` and add that address at question **7. Viewer networks**. This lets that one screen show the pages **without signing in**. Then `bash start.sh`.
 3. On the TV's computer, open the address in a browser in kiosk (full-screen) mode. For example Chrome or Edge: `chrome --kiosk https://<server address>/wall-cases`. If you're still using the self-signed certificate, accept its warning once first, or install your own CA's certificate on the TV computer (see "Using a certificate from your own CA").
 4. Leave it. The page updates itself every 30 seconds and needs no clicks.
 
-A screen that is **not** on the viewer list gets the sign-in page instead, and is signed out again after `SESSION_IDLE_MINUTES` without a click, so kiosk screens must be on the list. **Never sign in on a TV**: the wallboards have no menu, so there is no Sign out button there. Signed-in people also find both wallboards in the menu under **Wallboard (TV screens)**.
+A screen that is **not** on the viewer list gets the sign-in page instead, and is signed out again after `SESSION_IDLE_MINUTES` without a click, so kiosk screens must be on the list. **Never sign in on a TV**: the wallboards have no menu, so there is no Sign out button there. Signed-in people also find the wallboards in the menu under **Wallboard (TV screens)**.
 
 The Cases wall shows the same cases the Cases page starts with (Admin → Columns and labels, "The Open cases page starts with"), and uses the names set there for the Customer and Group columns and the Managed / Monitor only words.
 
