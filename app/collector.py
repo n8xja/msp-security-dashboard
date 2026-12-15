@@ -17,7 +17,7 @@ import logging
 import sys
 import time
 
-from . import config, db, rules
+from . import config, db, rules, settings
 from .sophos import Sophos, SophosError
 from .tenantapi import TenantApi, TenantApiError
 
@@ -331,6 +331,7 @@ def run_job(api, con, kind, requested_by=None):
 
 def tick(api, con, now=None):
     """One pass of the loop: tenants, then cases, then detections, each if asked for or due."""
+    settings.apply(con)          # settings saved on Admin -> Settings take effect without a restart
     requested = db.take_requests(con)
     ran = []
     for kind in db.KINDS:
@@ -353,6 +354,7 @@ def main():
             time.sleep(3600)
     con = db.connect()
     db.mark_unfinished_pulls(con)
+    settings.apply(con)
     api = Sophos()
     log.info("Collector started: cases every %s min, detections every %s min, tenants every %s h",
              config.CASES_EVERY_MINUTES, config.DETECTIONS_EVERY_MINUTES, config.TENANTS_EVERY_HOURS)

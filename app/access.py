@@ -107,8 +107,20 @@ class Session:
             del self.state[k]
 
     def can_view(self, touch=True):
-        return on_viewer_network(self.ip) or self.account(touch) is not None
+        """Viewer network, or a signed-in account with at least one role. An account whose roles
+        were all taken away sees only what the viewer network allows (checked fresh each time)."""
+        if on_viewer_network(self.ip):
+            return True
+        acc = self.account(touch)
+        return bool(acc and acc["roles"])
+
+    def has(self, role, touch=True):
+        """True if the signed-in account has this role, read fresh from the users file.
+        Every admin page and button asks this on the server; hiding a button is never the check."""
+        acc = self.account(touch)
+        return bool(acc and role in acc["roles"])
 
     def is_admin(self, touch=True):
+        """True if the account has any admin role (used only to decide whether to list the Admin menu)."""
         acc = self.account(touch)
-        return bool(acc and "admin" in acc["roles"])
+        return bool(acc and any(r in users.ADMIN_ROLES for r in acc["roles"]))

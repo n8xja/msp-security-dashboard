@@ -113,3 +113,13 @@ def filled(con, monkeypatch):
     collector.pull_cases(api, con, now=NOW)
     collector.pull_detections(api, con, now=NOW)
     return con
+
+
+@pytest.fixture(autouse=True)
+def _restore_db_settings():
+    """settings.apply() writes onto the config module; put every value back after each test."""
+    from app import settings
+    before = {s.name: getattr(config, s.name) for s in settings.SPECS}
+    yield
+    for name, value in before.items():
+        setattr(config, name, value)

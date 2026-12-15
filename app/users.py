@@ -8,6 +8,7 @@ recovery codes, stored hashed. Accounts are created only on the server:
     python -m app.users password <username>
     python -m app.users reset-mfa <username>
     python -m app.users remove <username>
+    python -m app.users roles <username>    (asks which roles; for when no super admin can sign in)
     python -m app.users list
 
 Each account has a stable internal ID. The user name, roles and any future
@@ -38,7 +39,21 @@ from . import audit, config, db
 
 MIN_LENGTH = 12
 MAX_BYTES = 72
-ROLES = ("viewer", "admin")
+# Roles are tick boxes: each admin power is its own role, so people get only what they need.
+ROLES = ("viewer", "firewall_manager", "customer_manager", "data_operator", "settings_admin", "super_admin")
+ADMIN_ROLES = ROLES[1:]
+ROLE_NAMES = {"viewer": "Viewer", "firewall_manager": "Firewall manager", "customer_manager": "Customer manager",
+              "data_operator": "Data operator", "settings_admin": "Settings admin", "super_admin": "Super admin"}
+ROLE_HELP = {
+    "viewer": "See Cases, Detections, the wallboards and Data status",
+    "firewall_manager": "Set each customer's firewall Managed / Monitor only flag",
+    "customer_manager": "Set the Cases and Detections Managed / Monitor only override",
+    "data_operator": "Use the Pull now buttons",
+    "settings_admin": "Change settings, columns and labels; read the audit log",
+    "super_admin": "Hide or show customers; give and take away roles (not their own)",
+}
+# Accounts made before roles were split have "admin": it means every role, so nothing changes on update
+LEGACY = {"admin": ROLES}
 ISSUER = "Security Dashboard"
 USERNAME = re.compile(r"[a-z0-9._@-]{1,100}")
 RECOVERY_ITERATIONS = 100_000
@@ -110,9 +125,17 @@ def save(users):
         _write(users)
 
 
+def roles_of(u):
+    """The account's roles, in the standard order; older "admin" means every role; unknown names are dropped."""
+    have = set()
+    for r in u.get("roles", []) if isinstance(u.get("roles"), list) else []:
+        have.update(LEGACY.get(r, (r,)))
+    return [r for r in ROLES if r in have]
+
+
 def public(u):
     """What the rest of the app may know about a signed-in person (no hashes or secrets)."""
-    return {"id": u["id"], "username": u["username"], "roles": list(u.get("roles", [])),
+    return {"id": u["id"], "username": u["username"], "roles": roles_of(u),
             "method": u.get("auth_method", "local")}
 
 
@@ -171,7 +194,9 @@ def check_code(username, code):
         if not u:
             return False
         if code.isdigit() and len(code) == 6:
-            totp = pyotp.TOTP(u.get("totp_secret", ""))
+            if not u.get("totp_secret"):
+                return False                   # no authenticator set up: no code can work
+            totp = pyotp.TOTP(u["totp_secret"])
             last = u.get("totp_last_used", 0)
             for offset in (-1, 0, 1):          # allow 30 seconds of clock difference either way
                 step = int(time.time() // 30) + offset
@@ -309,6 +334,73 @@ def current(account_id):
 
 
 # ------------------------------------------------------------ management --
+class RoleError(ValueError):
+    """A role change that isn't allowed; the message says why, in plain words."""
+
+
+def accounts():
+    """Every account, without hashes or secrets, sorted by user name (for the Admin: Users page)."""
+    out = []
+    for u in sorted(load().values(), key=lambda x: x.get("username", "")):
+        if isinstance(u, dict) and u.get("id"):
+            p = public(u)
+            p.update(disabled=bool(u.get("disabled")), mfa=bool(u.get("totp_secret")))
+            out.append(p)
+    return out
+
+
+def set_roles(username, roles, actor, ip=None, expect=None):
+    """Gives `username` exactly these roles. Checked again here, under the file lock:
+    the actor must be a super admin, can't change their own roles, and can't take away
+    the last super admin. Returns (before, after); raises RoleError otherwise."""
+    if any(r not in ROLES for r in roles):
+        raise RoleError("Unknown role.")
+    roles = [r for r in ROLES if r in set(roles)]
+    with update() as fresh:
+        acting = next((u for u in fresh.values() if u.get("id") == (actor or {}).get("id")
+                       and not u.get("disabled")), None)
+        if acting is None or "super_admin" not in roles_of(acting):
+            raise RoleError("Only a super admin can change roles.")
+        u = fresh.get(username)
+        if u is None:
+            raise RoleError(f"There is no user called {username}.")
+        if u.get("id") == acting.get("id"):
+            raise RoleError("You can't change your own roles. Ask another super admin, or use bash add-user.sh --roles on the server.")
+        before = roles_of(u)
+        if expect is not None and before != list(expect):
+            raise RoleError("Someone changed these roles meanwhile. Reload the page and try again.")
+        if any(r != "viewer" for r in roles) and not u.get("totp_secret"):
+            raise RoleError("Set up their authenticator app first (bash add-user.sh --reset-mfa on the server).")
+        if "super_admin" in before and "super_admin" not in roles and not any(
+                x is not u and not x.get("disabled") and "super_admin" in roles_of(x) for x in fresh.values()):
+            raise RoleError("That would leave nobody who can manage roles. Make someone else a super admin first.")
+        u["roles"] = roles
+        user_id = u["id"]
+    if before != roles:
+        audit.record("roles changed", actor, ip, user=username, user_id=user_id,
+                     was=",".join(before) or "none", now=",".join(roles) or "none")
+    return before, roles
+
+
+def _ask_roles(name):
+    """Asks which roles to give, on the server command line. Viewer is always included."""
+    print(f"\nWhat may {name} do? Everyone can view the pages. Extra roles:")
+    for i, r in enumerate(ADMIN_ROLES, 1):
+        print(f"  {i}. {ROLE_NAMES[r]:<18} {ROLE_HELP[r]}")
+    while True:
+        ans = input("Type the numbers (for example 1,3), 'all', or press Enter for none: ").strip().lower()
+        if ans in ("", "none"):
+            return ["viewer"]
+        if ans == "all":
+            return list(ROLES)
+        try:
+            picks = {int(x) for x in ans.replace(" ", "").split(",") if x}
+        except ValueError:
+            picks = {0}
+        if picks and all(1 <= n <= len(ADMIN_ROLES) for n in picks):
+            return ["viewer"] + [ADMIN_ROLES[n - 1] for n in sorted(picks)]
+        print(f"Please type numbers from 1 to {len(ADMIN_ROLES)}, separated by commas.")
+
 def _ask_password(name):
     while True:
         p1 = getpass.getpass(f"Password for {name} ({MIN_LENGTH} to {MAX_BYTES} characters; nothing shows as you type): ")
@@ -362,7 +454,7 @@ def _clean(text):
 
 
 def main():
-    cmds = ("add", "password", "reset-mfa", "remove", "list")
+    cmds = ("add", "password", "reset-mfa", "remove", "list", "roles")
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:
         print(__doc__)
         sys.exit(1)
@@ -372,8 +464,8 @@ def main():
         if not users:
             print("No users yet.")
         for u in sorted(users.values(), key=lambda x: x["username"]):
-            print(f"{_clean(u['username']):<30} {', '.join(u.get('roles', [])):<15} "
-                  f"recovery codes left: {len(u.get('recovery', []))}")
+            names = ", ".join(ROLE_NAMES[r] for r in roles_of(u)) or "no roles"
+            print(f"{_clean(u['username']):<30} {names}  (recovery codes left: {len(u.get('recovery', []))})")
         return
     if len(sys.argv) < 3:
         print(f"Please give a user name, for example:  {cmd} pat")
@@ -391,6 +483,25 @@ def main():
             sys.exit(1)
         audit.record("user removed", actor, user=name, user_id=u["id"])
         print(f"Removed {name}.")
+        return
+    if cmd == "roles":
+        # The server command line is the break-glass way in: it may change anyone's roles,
+        # because only someone with sudo on the server can run it.
+        if name not in users:
+            print(f"There is no user called {name}. To add them:  bash add-user.sh {name}")
+            sys.exit(1)
+        print(f"{name} now has: " + (", ".join(ROLE_NAMES[r] for r in roles_of(users[name])) or "no roles"))
+        roles = _ask_roles(name)
+        with update() as fresh:
+            if name not in fresh:
+                print(f"{name} was removed meanwhile. Nothing was saved.")
+                sys.exit(1)
+            before = roles_of(fresh[name])
+            fresh[name]["roles"] = roles
+            user_id = fresh[name]["id"]
+        audit.record("roles changed", actor, user=name, user_id=user_id,
+                     was=",".join(before) or "none", now=",".join(roles))
+        print("Saved: " + ", ".join(ROLE_NAMES[r] for r in roles) + ". It applies on their next click.")
         return
     if cmd in ("password", "reset-mfa"):
         if name not in users:
@@ -414,8 +525,11 @@ def main():
     if name in users:
         print(f"{name} already exists. To change their password:  bash add-user.sh --password {name}")
         sys.exit(1)
-    admin = input(f"Is {name} an administrator (can hide customers and change settings)? [y/N] ").strip().lower()
-    roles = ["viewer", "admin"] if admin.startswith("y") else ["viewer"]
+    if not any("super_admin" in roles_of(x) for x in users.values()):
+        ans = input(f"Nobody can manage roles yet. Give {name} every role, including Super admin? [Y/n] ")
+        roles = list(ROLES) if ans.strip().lower() in ("", "y", "yes") else _ask_roles(name)
+    else:
+        roles = _ask_roles(name)
     u = {"id": str(uuid.uuid4()), "username": name, "roles": roles, "auth_method": "local",
          "external_ids": {}, "created": db.now()}
     u["hash"] = _ask_password(name)
@@ -426,7 +540,7 @@ def main():
             sys.exit(1)
         fresh[name] = u
     audit.record("user added", actor, user=name, user_id=u["id"], roles=roles)
-    print(f"Saved. {name} can now sign in as {' and '.join(roles)}.")
+    print(f"Saved. {name} can now sign in with: {', '.join(ROLE_NAMES[r] for r in roles)}.")
 
 
 if __name__ == "__main__":

@@ -262,7 +262,7 @@ The last line looks like `Result.... licences OK, firewalls OK, firmware check O
 The first time the dashboard starts, it asks for your user name and walks you through this. (To add more people later: `bash add-user.sh theirname`.)
 
 1. **User name:** for example your first name, in lower case, no spaces.
-2. **Administrator?** Type `y` for yourself. Staff who only need to look at the pages get `n`.
+2. **Roles:** the first account is asked "Give every role, including Super admin?" Press **Enter** (yes) for yourself. For everyone after that you'll see a numbered list of roles: type the numbers they need, for example `1,3`, or just press **Enter** for view-only. You can change roles later on **Admin → Users and roles**.
 3. **Password:** 12 characters or more. Nothing shows while you type. Type it twice.
 4. **Authenticator app:** every account needs one, so a stolen password alone isn't enough.
    - On your phone, open **Microsoft Authenticator** or **Google Authenticator** (free in the app store).
@@ -278,6 +278,7 @@ The first time the dashboard starts, it asks for your user name and walks you th
 | New phone or lost phone | `bash add-user.sh --reset-mfa pat` |
 | Remove a person | `bash add-user.sh --remove pat` |
 | List everyone | `bash add-user.sh --list` |
+| Change someone's roles (also works if no super admin can sign in) | `bash add-user.sh --roles pat` |
 
 ---
 

@@ -62,6 +62,11 @@ CREATE TABLE IF NOT EXISTS display_settings (
     value TEXT,                    -- JSON, see app/display.py
     changed_by TEXT, changed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS settings (
+    name TEXT PRIMARY KEY,         -- a setting from app/settings.py SPECS
+    value TEXT,                    -- JSON text, as typed on Admin -> Settings and audit
+    changed_by TEXT, changed_at TEXT
+);
 CREATE TABLE IF NOT EXISTS pull_requests (
     kind TEXT PRIMARY KEY,         -- tenants | cases | detections
     requested_at TEXT, requested_by TEXT

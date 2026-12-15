@@ -16,7 +16,7 @@ import streamlit as st
 # Streamlit puts only this file's folder on the import path; add the project folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import access, audit, config, db, display, pagehelp, views, wallboard  # noqa: E402
+from app import access, audit, config, db, display, pagehelp, settings, users, views, wallboard  # noqa: E402
 
 _icon = config.branding_file(config.BRAND_ICON)
 st.set_page_config(page_title=config.BRAND_NAME, page_icon=str(_icon) if _icon else (config.BRAND_ICON or None),
@@ -73,6 +73,17 @@ def still_allowed():
     """Inside an auto-refresh: stop showing data if the session has timed out."""
     if not SESSION.can_view(touch=False):
         st.rerun(scope="app")
+
+
+def need(*roles):
+    """Stops the page unless the signed-in account has one of these roles (checked on the server,
+    fresh from the users file, at the moment of the click). Returns the account."""
+    acc = SESSION.account()
+    if not acc or not any(r in acc["roles"] for r in roles):
+        st.error("Administrators only: this needs the "
+                 + " or ".join(users.ROLE_NAMES[r] for r in roles) + " role.")
+        st.stop()
+    return acc
 
 
 def sev_style(col):
@@ -220,7 +231,7 @@ def page_detections():
 def page_status():
     st.title("Data status: is the dashboard up to date?")
     page_help(pagehelp.status())
-    admin = SESSION.is_admin()
+    admin = SESSION.has("data_operator")
 
     @st.fragment(run_every=refresh_every() if not admin else None)
     def body():
@@ -254,10 +265,7 @@ def page_status():
         for i, kind in enumerate(["tenants", "cases", "detections", "all"]):
             label = "Pull everything" if kind == "all" else f"Pull {kind}"
             if cols[i].button(label, key=f"pull-{kind}", use_container_width=True):
-                acc = SESSION.account()        # re-check on the server at the moment of the click
-                if not acc or "admin" not in acc["roles"]:
-                    st.error("Administrators only.")
-                    st.stop()
+                acc = need("data_operator")    # re-check on the server at the moment of the click
                 db.request_pull(con(), kind, acc["username"])
                 audit.record("pull requested", acc, IP, kind=kind)
                 st.success(f"Asked for: {label.lower()}. Refresh this page in a minute to see it finish.")
@@ -265,10 +273,8 @@ def page_status():
 
 
 def page_tenants():
-    acc = SESSION.account()
-    if not acc or "admin" not in acc["roles"]:
-        st.error("Administrators only.")
-        st.stop()
+    acc = need("customer_manager", "super_admin")
+    can_override, can_hide = "customer_manager" in acc["roles"], "super_admin" in acc["roles"]
     st.title("Admin: customers shown and managed status")
     page_help(pagehelp.tenants(display.words(con())))
     df = views.tenant_table(con())
@@ -281,28 +287,39 @@ def page_tenants():
     edited = st.data_editor(
         view[["tenant_id", "Customer", "Billing", "Status", "Automatic", "Override", "Show", "Changed by", "Changed"]],
         hide_index=True, use_container_width=True, key=f"tenant_editor-{q}",
-        disabled=["tenant_id", "Customer", "Billing", "Status", "Automatic", "Changed by", "Changed"],
+        disabled=["tenant_id", "Customer", "Billing", "Status", "Automatic", "Changed by", "Changed"]
+        + ([] if can_override else ["Override"]) + ([] if can_hide else ["Show"]),
         column_config={
             "tenant_id": None,
             "Override": st.column_config.SelectboxColumn(options=["auto", "managed", "monitor"], required=True,
                                                          help="auto follows the rule; managed or monitor fixes it"),
-            "Show": st.column_config.CheckboxColumn(help="Untick to hide this customer everywhere"),
+            "Show": st.column_config.CheckboxColumn(help="Untick to hide this customer everywhere (super admin only)"),
         })
+    if not can_hide:
+        st.caption("Only a super admin can hide or show customers.")
+    if not can_override:
+        st.caption("Only a customer manager can change the Managed override.")
     if st.button("Save changes", type="primary"):
-        acc = SESSION.account()            # re-check on the server at the moment of saving
-        if not acc or "admin" not in acc["roles"]:
-            st.error("Administrators only.")
-            st.stop()
+        acc = need("customer_manager", "super_admin")     # re-check on the server at the moment of saving
+        can_override, can_hide = "customer_manager" in acc["roles"], "super_admin" in acc["roles"]
         before = view.set_index("tenant_id")
-        changed = 0
+        todo = []
         for _, row in edited.iterrows():
             b = before.loc[row["tenant_id"]]
-            if bool(row["Show"]) != bool(b["Show"]) or row["Override"] != b["Override"]:
-                db.save_tenant_setting(con(), row["tenant_id"], not row["Show"], row["Override"], acc["username"])
-                audit.record("tenant setting changed", acc, IP, tenant_id=row["tenant_id"],
-                             tenant=row["Customer"], show=bool(row["Show"]), override=row["Override"],
-                             was_show=bool(b["Show"]), was_override=b["Override"])
-                changed += 1
+            show_changed = bool(row["Show"]) != bool(b["Show"])
+            override_changed = row["Override"] != b["Override"]
+            if (show_changed and not can_hide) or (override_changed and not can_override):
+                st.error("You don't have the role for one of these changes. Nothing was saved.")
+                st.stop()
+            if show_changed or override_changed:
+                todo.append((row, b))
+        changed = 0
+        for row, b in todo:
+            db.save_tenant_setting(con(), row["tenant_id"], not row["Show"], row["Override"], acc["username"])
+            audit.record("tenant setting changed", acc, IP, tenant_id=row["tenant_id"],
+                         tenant=row["Customer"], show=bool(row["Show"]), override=row["Override"],
+                         was_show=bool(b["Show"]), was_override=b["Override"])
+            changed += 1
         st.success(f"Saved {changed} change(s)." if changed else "Nothing had changed.")
         if changed:
             time.sleep(0.5)
@@ -310,10 +327,7 @@ def page_tenants():
 
 
 def page_display():
-    acc = SESSION.account()
-    if not acc or "admin" not in acc["roles"]:
-        st.error("Administrators only.")
-        st.stop()
+    need("settings_admin")
     st.title("Admin: columns and labels")
     page_help(pagehelp.display())
     c = con()
@@ -359,10 +373,7 @@ def page_display():
 
 
 def _save_display(do):
-    acc = SESSION.account()            # re-check on the server at the moment of saving
-    if not acc or "admin" not in acc["roles"]:
-        st.error("Administrators only.")
-        st.stop()
+    acc = need("settings_admin")       # re-check on the server at the moment of saving
     problems = do(acc)
     if problems:
         for p in problems:
@@ -399,18 +410,16 @@ def _save_columns(c, page, old, rows, acc):
 
 
 def page_setup():
-    acc = SESSION.account()
-    if not acc or "admin" not in acc["roles"]:
-        st.error("Administrators only.")
-        st.stop()
-    st.title("Admin: setup check and audit log")
+    need("settings_admin")
+    st.title("Admin: settings, setup check and audit log")
+    page_help(pagehelp.setup())
     problems = config.check(need_secret=False)
-    st.subheader("Settings")
+    st.subheader("Setup check (.env)")
     if problems:
         for p in problems:
             st.error(p)
     else:
-        st.success("All settings are valid.")
+        st.success("All .env settings are valid.")
     days, msg = views.credential_age(config.SOPHOS_CREDENTIAL_CREATED)
     if days is None or days < config.CREDENTIAL_WARN_DAYS:
         st.warning(f"Sophos API key: {msg} Make a new read-only key and run  bash setup.sh.")
@@ -418,6 +427,7 @@ def page_setup():
         st.write(f"Sophos API key: {msg}")
     st.write(f"People can view without signing in from: "
              f"{', '.join(str(n) for n in config.VIEWER_NETWORKS) or 'nowhere (sign-in required everywhere)'}")
+    settings_editor()
     st.subheader("Audit log (newest first)")
     ok, message = audit.verify()
     (st.success if ok else st.error)(f"Integrity check: {message}")
@@ -428,11 +438,99 @@ def page_setup():
         table(pd.DataFrame(rows), "audit")
 
 
+def settings_editor():
+    """The database settings, grouped, each with where its value comes from."""
+    c = con()
+    st.subheader("Settings")
+    st.caption("Saved here, in the database, and used from the next page load or collector pass; no restart. "
+               "Secrets, the server name and ports, branding, and who may view without signing in stay in .env.")
+    left = settings.env_leftovers(c)
+    if left:
+        st.info("These .env lines are no longer used (the values were copied here) and can be removed: "
+                + ", ".join(left))
+    vals = settings.values(c)
+    with st.form("settings"):
+        typed = {}
+        for group in dict.fromkeys(s.group for s in settings.SPECS):
+            st.markdown(f"**{group}**")
+            if group in settings.SUPER_ADMIN_GROUPS:
+                st.caption("Only a super admin can change these: they decide which customers are pulled "
+                           "and who counts as Managed.")
+            for spec in [s for s in settings.SPECS if s.group == group]:
+                value, source = vals[spec.name]
+                typed[spec.name] = st.text_input(
+                    spec.label, settings.text(spec, value), key=f"set_{spec.name}", max_chars=settings.MAX_TEXT,
+                    disabled=spec.group in settings.SUPER_ADMIN_GROUPS and not SESSION.has("super_admin"),
+                    help=(spec.help + " " if spec.help else "") + f"{spec.name}. Now from: {source}. "
+                    f"Default: {settings.text(spec, spec.default) or '(empty)'}.")
+        if st.form_submit_button("Save settings", type="primary"):
+            acc = need("settings_admin")   # re-check on the server at the moment of saving
+            problems = settings.save(c, typed, acc, IP)
+            if problems:
+                for p in problems:
+                    st.error(p)
+            else:
+                st.success("Saved.")
+
+
+def page_users():
+    acc = need("super_admin")
+    st.title("Admin: who can do what?")
+    page_help(pagehelp.users_page())
+    people = users.accounts()
+    if not people:
+        st.info("No accounts yet. On the server, run:  bash add-user.sh NAME")
+        return
+    frame = pd.DataFrame([{"Account": p["username"],
+                           **{users.ROLE_NAMES[r]: r in p["roles"] for r in users.ROLES},
+                           "MFA": "Set up" if p["mfa"] else "Not set up", "Disabled": "Yes" if p["disabled"] else ""}
+                          for p in people])
+    shown_before = st.session_state.get("users_shown")     # what the person saw and ticked against
+    st.session_state["users_shown"] = frame.to_dict("records")
+    edited = st.data_editor(
+        frame, hide_index=True, use_container_width=True, key="users_editor",
+        disabled=["Account", "MFA", "Disabled"],
+        column_config={users.ROLE_NAMES[r]: st.column_config.CheckboxColumn(help=users.ROLE_HELP[r])
+                       for r in users.ROLES})
+    st.caption("Your own row can't be changed here. Accounts are added, reset and removed only on the server "
+               "(bash add-user.sh).")
+    if st.button("Save roles", type="primary"):
+        acc = need("super_admin")          # re-check on the server at the moment of saving
+        if shown_before != st.session_state["users_shown"]:
+            # the edits are by row: if accounts were added or changed meanwhile, a tick could land on someone else
+            st.session_state.pop("users_editor", None)
+            st.error("Accounts or roles changed while you were editing, so nothing was saved. "
+                     "The list below is up to date: make your changes again.")
+            st.stop()
+        before = frame.set_index("Account")
+        changed, problems = 0, []
+        for _, row in edited.iterrows():
+            name = row["Account"]
+            new = [r for r in users.ROLES if bool(row[users.ROLE_NAMES[r]])]
+            old = [r for r in users.ROLES if bool(before.loc[name, users.ROLE_NAMES[r]])]
+            if new == old:
+                continue
+            try:
+                users.set_roles(name, new, acc, IP, expect=old)
+                changed += 1
+            except users.RoleError as e:
+                problems.append(f"{name}: {e}")
+        for p in problems:
+            st.error(p)
+        if changed:
+            st.success(f"Saved roles for {changed} account(s). They apply on each person's next click.")
+            del st.session_state["users_editor"]
+            time.sleep(0.5)
+            st.rerun()
+        elif not problems:
+            st.info("Nothing had changed.")
+
+
 def page_sign_in():
     acc = SESSION.account()
     if acc:
         st.title("Signed in")
-        st.text(f"Signed in as {acc['username']} ({', '.join(acc['roles'])}).")
+        st.text(f"Signed in as {acc['username']} ({', '.join(users.ROLE_NAMES[r] for r in acc['roles']) or 'no roles'}).")
         st.write(f"You'll be signed out after {config.SESSION_IDLE_MINUTES} minutes without a click.")
         st.write("Choose a page in the menu on the left.")
         if st.button("Sign out"):
@@ -509,8 +607,10 @@ def main():
     if config.BRAND_ORG:
         st.sidebar.markdown(f"**{config.BRAND_ORG}**")
     st.sidebar.caption("Light or dark: use the ⋮ menu at the top right.")
-    viewer = SESSION.can_view()
-    admin = SESSION.is_admin()
+    settings.apply(con())                  # saved settings take effect on every page load
+    viewer = SESSION.can_view()            # an account with no roles sees only what the viewer network allows
+    acc = SESSION.account(touch=False)
+    roles = set(acc["roles"]) if acc else set()
     pages = {}
     if viewer:
         pages["Dashboard"] = [st.Page(page_cases, title="Open cases", icon="🗂️", url_path="cases", default=True),
@@ -519,10 +619,16 @@ def main():
         pages["Wallboard (TV screens)"] = [
             st.Page(page_wall_cases, title="Cases wall", icon="📺", url_path="wall-cases"),
             st.Page(page_wall_detections, title="Detections wall", icon="📺", url_path="wall-detections")]
+    admin = []
+    if roles & {"customer_manager", "super_admin"}:
+        admin.append(st.Page(page_tenants, title="Customers", icon="🏢", url_path="admin-customers"))
+    if "settings_admin" in roles:
+        admin += [st.Page(page_display, title="Columns and labels", icon="🧱", url_path="admin-display"),
+                  st.Page(page_setup, title="Settings and audit", icon="🔒", url_path="admin-setup")]
+    if "super_admin" in roles:
+        admin.append(st.Page(page_users, title="Users and roles", icon="👥", url_path="admin-users"))
     if admin:
-        pages["Admin"] = [st.Page(page_tenants, title="Customers", icon="🏢", url_path="admin-customers"),
-                          st.Page(page_display, title="Columns and labels", icon="🧱", url_path="admin-display"),
-                          st.Page(page_setup, title="Setup and audit", icon="🔒", url_path="admin-setup")]
+        pages["Admin"] = admin
     pages["Account"] = [st.Page(page_sign_in, title="Sign out" if SESSION.account(touch=False) else "Sign in",
                                 icon="🔑", url_path="sign-in", default=not viewer)]
     on_wall = urlsplit(st.context.url or "").path.rstrip("/").rsplit("/", 1)[-1].startswith("wall-")
