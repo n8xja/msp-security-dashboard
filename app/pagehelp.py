@@ -169,5 +169,41 @@ def users_page():
   reset and removed only on the server:  bash add-user.sh NAME  (and  bash add-user.sh --roles NAME
   if every super admin is locked out).
 - Firewall manager covers every customer except the ones a super admin has hidden on Admin: Customers.
-  (The firewall pages arrive in a later update.)
+"""
+
+
+def firewalls():
+    return f"""
+**What this shows:** every Sophos firewall of the customers on your Partner Console list, most urgent first.
+HA pairs show as one row.
+
+- **Licence** comes from each firewall's own subscriptions: **Flex** (a usage subscription), else **Term**,
+  else **Trial**, else **None**. An ended trial no longer counts; an ended term still shows, with when it ended.
+- **Group** is the customer's *firewall* Managed flag: Managed when any of its firewalls is Flex, unless a
+  Firewall manager changed it on Admin: Firewalls. It is separate from the group on Cases and Detections.
+- **Update to** is the newest firmware Sophos offers that firewall, checked every {config.FIRMWARE_EVERY_HOURS}
+  hours. This dashboard never starts an upgrade.
+- **Connection** is read every {config.FIREWALLS_EVERY_MINUTES} minutes. "Management suspended" means Sophos
+  Central isn't currently managing that firewall.
+- **Licences last reported** is when the firewall last told Sophos about its licences; "(late)" after
+  {config.FW_STALE_HOURS} hours.
+- Order: disconnected, then HA fault, then update available or term ending within {config.FW_TERM_WARN_DAYS} days
+  (or ended), then term ending within {config.FW_TERM_NOTICE_DAYS} days, then the rest. Managed before Monitor only.
+- **Left off:** customers hidden by a super admin, customers not on the Partner Console list (a customer hidden
+  in the Partner Console is still on its list), inactive customers and customers that refuse partner access.
+  See "What was left off" below the table.
+"""
+
+
+def admin_firewalls():
+    return """
+**What this does:** chooses, per customer, whether their firewalls count as **Managed** or **Monitor only**.
+
+- **Rule says:** Managed when any of the customer's firewalls has a Flex (usage) subscription; otherwise
+  Monitor only.
+- **Override:** *auto* follows the rule; *managed* or *monitor* fixes it for this customer.
+- This flag affects only the Firewalls page (and the firewall wallboard), never Cases or Detections.
+- Lists every customer on the Partner Console list that has firewalls, except those a super admin hid on
+  Admin: Customers.
+- Needs the Firewall manager role. Every change is written to the audit log with your name and the time.
 """

@@ -131,7 +131,10 @@ def connect(path=None):
 
 
 # Columns added after the first release: (table, column, type)
-_ADDED = [("tenants", "readable", "INTEGER"), ("tenants", "customer_group", "TEXT"), ("tenants", "source", "TEXT")]
+_ADDED = [("tenants", "readable", "INTEGER"), ("tenants", "customer_group", "TEXT"), ("tenants", "source", "TEXT"),
+          # the firewall Managed flag: separate from managed_override (Cases and Detections)
+          ("tenant_settings", "fw_override", "TEXT NOT NULL DEFAULT 'auto'"),
+          ("tenant_settings", "fw_changed_by", "TEXT"), ("tenant_settings", "fw_changed_at", "TEXT")]
 
 
 def _migrate(con):
@@ -222,7 +225,18 @@ def tenant_pull(con, tenant_id, kind):
 # ------------------------------------------------------------ admin switches --
 def tenant_setting(con, tenant_id):
     r = con.execute("SELECT * FROM tenant_settings WHERE tenant_id=?", (tenant_id,)).fetchone()
-    return dict(r) if r else {"tenant_id": tenant_id, "hidden": 0, "managed_override": "auto"}
+    return dict(r) if r else {"tenant_id": tenant_id, "hidden": 0, "managed_override": "auto", "fw_override": "auto"}
+
+
+def save_fw_override(con, tenant_id, override, who):
+    """The customer's firewall Managed flag (auto | managed | monitor). Leaves every other setting alone."""
+    if override not in ("auto", "managed", "monitor"):
+        raise ValueError(override)
+    con.execute("INSERT INTO tenant_settings (tenant_id, fw_override, fw_changed_by, fw_changed_at) VALUES (?,?,?,?) "
+                "ON CONFLICT(tenant_id) DO UPDATE SET fw_override=excluded.fw_override, "
+                "fw_changed_by=excluded.fw_changed_by, fw_changed_at=excluded.fw_changed_at",
+                (tenant_id, override, who, now()))
+    con.commit()
 
 
 def save_tenant_setting(con, tenant_id, hidden, override, who):

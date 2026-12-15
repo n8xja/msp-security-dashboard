@@ -269,7 +269,7 @@ Then run `bash setup.sh` again. Press **Enter** to keep your earlier answers, an
 - After a few minutes, **Data status** shows rows for **Firewall licences**, **Firewalls** and **Firmware updates**, each with a time under "Last successful pull". Customers Sophos refused are listed under "skipped", with "firewalls" in the What column.
 - `bash show-firewall.sh SERIAL` (a serial number from Sophos Central) prints everything stored about that firewall: connection, HA, the firmware updates offered, and its licences (Flex, term or trial). The output contains the firewall's public addresses, so treat it as confidential.
 
-The Firewalls page itself comes in the next update.
+Then open the **Firewalls** page (in the menu under Dashboard) and **Admin → Firewalls** (needs the Firewall manager role).
 
 ---
 

@@ -67,6 +67,9 @@ Everything else on this page (secrets, the server name and ports, who may view w
 | `DETECTIONS_EVERY_MINUTES` | `15` | How often detections are pulled. |
 | `TENANTS_EVERY_HOURS` | `24` | How often the customer list and product codes are pulled (and, with firewall monitoring on, the firewall licence list). |
 | `FIREWALLS_EVERY_MINUTES` | `15` | With firewall monitoring on: how often each customer's firewalls and their connection state are read (5 to 1440). |
+| `FW_TERM_WARN_DAYS` | `30` | Firewalls page: a term ending within this many days (or already ended) is amber and counted in the tile. |
+| `FW_TERM_NOTICE_DAYS` | `90` | Firewalls page: a term ending within this many days is light yellow. |
+| `FW_STALE_HOURS` | `24` | Firewalls page: "(late)" when a firewall hasn't reported its licences to Sophos for this long. |
 | `FIRMWARE_EVERY_HOURS` | `6` | With firewall monitoring on: how often firewalls are checked for firmware updates (1 to 168). The check only asks; it never starts an update. |
 | `PAGE_REFRESH_MINUTES` | `5` | How often open pages refresh their tables in place (no browser reload). 0 turns it off. |
 | `WALL_REFRESH_SECONDS` | `30` | How often the wallboard pages (`/wall-cases`, `/wall-detections`) refresh, 10 to 600. They only read the dashboard's own database, never Sophos. |
