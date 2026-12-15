@@ -11,8 +11,10 @@ A self-hosted web console for Sophos Central MSP partners. It reads every custom
 | **Open cases** | Every open case plus those closed in the last 7 days, managed customers first, then most severe and oldest. Customer, group, severity, status, who handles it (Sophos MDR or your team), assignee, opened, updated, age and case ID. Tiles for open, critical, high and recently closed. Filters by customer, group and severity. |
 | **Detections** | The last 24 hours. Sophos's 0-10 score is named critical, high, medium or low; high and critical are shown by default. Rule, device, attack type and MITRE tactic. User names, command lines and locations stay on the server and are never shown. |
 | **Wallboards** (`/wall-cases`, `/wall-detections`) | For a TV in the SOC: dark, large print, no menus, refreshes itself every 30 seconds, so a screen in kiosk mode needs no clicks. Severity tiles, then one line per customer, worst first; customers with nothing open are counted, not listed. A red banner appears if the data stops updating. |
+| **Firewalls** (when firewall monitoring is on) | Every firewall of the customers on the Partner Console list, most urgent first: disconnected, HA fault, firmware update available, term ending. HA pairs show as one row. Licence (Flex, Term, Trial) from each firewall's own subscriptions; Group is the customer's firewall Managed flag (Managed when any firewall is Flex). Tiles, filters, Download CSV, "What was left off". Serial numbers only for people signed in. |
 | **Data status** | When tenants, cases and detections were last pulled, which customers Sophos refused and why. People with the Data operator role get **Pull now** buttons. |
 | **Admin: Customers** | Super admins hide a customer from every page (it's no longer pulled at all); customer managers override Managed / Monitor only. Shows both the automatic result and the override. |
+| **Admin: Firewalls** | Firewall managers set each customer's firewall flag: follow the rule, or fix it as Managed or Monitor only. Separate from the Cases and Detections flag. Audited. |
 | **Admin: Columns and labels** | Choose, rename and order the columns of the Open cases and Detections pages (Download CSV follows), and name the Managed / Monitor only and Handled by groups. Every change is in the audit log. |
 | **Admin: Settings and audit** | The settings you can change on the web (schedules, day counts, wallboard sizes, the Managed product codes), the `.env` setup check, Sophos key age, viewer networks, and the tamper-evident audit log with its integrity check. |
 | **Admin: Users and roles** | Super admins tick which roles each person has (see Roles below). Accounts themselves are still added only on the server. |
@@ -30,7 +32,7 @@ Every page has an **About this page** box saying what's included and, as importa
   | Role | May |
   |---|---|
   | Viewer | See Cases, Detections, the wallboards and Data status |
-  | Firewall manager | Set each customer's firewall Managed / Monitor only flag (firewall pages arrive in a later update) |
+  | Firewall manager | Set each customer's firewall Managed / Monitor only flag |
   | Customer manager | Set the Cases and Detections Managed / Monitor only override |
   | Data operator | Use the Pull now buttons |
   | Settings admin | Change settings, columns and labels; read the audit log |

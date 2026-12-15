@@ -74,6 +74,9 @@ FW_CLIENT_SECRET = _env("FW_CLIENT_SECRET")
 FW_CREDENTIAL_CREATED = _env("FW_CREDENTIAL_CREATED")
 FIREWALLS_EVERY_MINUTES = _int("FIREWALLS_EVERY_MINUTES", 15, 5, 1440)
 FIRMWARE_EVERY_HOURS = _int("FIRMWARE_EVERY_HOURS", 6, 1, 168)
+FW_TERM_WARN_DAYS = _int("FW_TERM_WARN_DAYS", 30, 1, 365)        # amber: term ends within this many days
+FW_TERM_NOTICE_DAYS = _int("FW_TERM_NOTICE_DAYS", 90, 1, 730)    # light yellow
+FW_STALE_HOURS = _int("FW_STALE_HOURS", 24, 1, 720)              # licences not reported for longer: flagged
 
 # ----------------------------------------------------------------- schedule --
 CASES_EVERY_MINUTES = _int("CASES_EVERY_MINUTES", 5, 1, 1440)

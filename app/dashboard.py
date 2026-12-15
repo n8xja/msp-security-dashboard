@@ -16,7 +16,7 @@ import streamlit as st
 # Streamlit puts only this file's folder on the import path; add the project folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import access, audit, config, db, display, pagehelp, settings, users, views, wallboard  # noqa: E402
+from app import access, audit, config, db, display, fwrules, pagehelp, settings, users, views, wallboard  # noqa: E402
 
 _icon = config.branding_file(config.BRAND_ICON)
 st.set_page_config(page_title=config.BRAND_NAME, page_icon=str(_icon) if _icon else (config.BRAND_ICON or None),
@@ -55,8 +55,8 @@ def page_help(text):
 def last_pulled(kinds):
     """'Cases last pulled 3:20 PM' under each title; amber warning when a pull is overdue."""
     status = views.pull_status(con())
-    parts = [f"{k.capitalize()} last pulled {status[k]['last_ok_short']}" for k in kinds]
-    late = [k for k in kinds if status[k]["overdue"]]
+    parts = [f"{views.KIND_NAMES[k]} last pulled {status[k]['last_ok_short']}" for k in kinds if k in status]
+    late = [views.KIND_NAMES[k].lower() for k in kinds if k in status and status[k]["overdue"]]
     if late:
         st.warning(" · ".join(parts) + f". Pull overdue for: {', '.join(late)}. See Data status.", icon="⏱️")
     else:
@@ -226,6 +226,125 @@ def page_detections():
                      "- User names, command lines and locations (kept on the server, not shown)")
     body()
     footer()
+
+
+FW_TINT = {0: "background-color: #fde2e2", 1: "background-color: #fde2e2", 2: "background-color: #fff1d6",
+           3: "background-color: #fffbe0"}
+
+
+def page_firewalls():
+    st.title("Firewalls: which need attention today?")
+    page_help(pagehelp.firewalls())
+    df_all = fwrules.firewalls(con())
+    w = display.words(con())
+    has_cg = bool((df_all["Customer group"] != "").any()) if not df_all.empty else False
+    cols = st.columns(5 if has_cg else 4)
+    customers = cols[0].multiselect("Customer", sorted(df_all["Customer"].unique()), key="fw_cust")
+    groups = cols[1].multiselect("Group", ["managed", "monitor"], format_func=w.get, key="fw_group")
+    licences = cols[2].multiselect("Licence", list(fwrules.LICENCE_NAMES), format_func=fwrules.LICENCE_NAMES.get,
+                                   key="fw_licence")
+    cgroups = cols[3].multiselect("Customer group", sorted(set(df_all["Customer group"]) - {""}),
+                                  key="fw_cgroup") if has_cg else []
+    attention_only = cols[-1].checkbox("Needs attention only", key="fw_attention",
+                                       help="Disconnected, HA fault, update available or term ending")
+
+    @st.fragment(run_every=refresh_every())
+    def body():
+        still_allowed()
+        last_pulled(["firewalls", "firmware", "fw_licences"])
+        df = fwrules.firewalls(con())
+        if df.empty:
+            st.info("No firewalls yet. The firewall collector reads them a few minutes after it starts; "
+                    "Data status shows when it last ran. Customers must be on the Partner Console list.")
+            return
+        m = st.columns(5)
+        for i, (label, value) in enumerate(fwrules.tiles(df).items()):
+            m[i].metric(label, value)
+        if customers:
+            df = df[df["Customer"].isin(customers)]
+        if groups:
+            df = df[df["_managed"].isin([g == "managed" for g in groups])]
+        if licences:
+            df = df[df["_licence"].isin(licences)]
+        if cgroups:
+            df = df[df["Customer group"].isin(cgroups)]
+        if attention_only:
+            df = df[df["_attention"] < 4]
+        if df.empty:
+            st.info("No firewalls match these filters.")
+        else:
+            df = df.reset_index(drop=True)
+            # Serial numbers only for people signed in, not for a screen on the viewer networks
+            signed_in = SESSION.account(touch=False) is not None
+            shown = df[[c for c in fwrules.COLUMNS if (has_cg or c != "Customer group")
+                        and (signed_in or c != "Serial")]]
+            levels = df["_attention"].tolist()
+            styled = shown.style.apply(lambda row: [FW_TINT.get(levels[row.name], "")] * len(row), axis=1)
+            st.dataframe(styled, width="stretch", hide_index=True)
+            st.download_button("Download CSV", views.safe_csv(shown), file_name="firewalls.csv", mime="text/csv",
+                               key="dl-firewalls")
+            st.caption(f"Red: disconnected or HA fault · Amber: update available, or term ends within "
+                       f"{config.FW_TERM_WARN_DAYS} days or has ended · Light yellow: term ends within "
+                       f"{config.FW_TERM_NOTICE_DAYS} days")
+        off = fwrules.left_off(con())
+        with st.expander(f"What was left off ({sum(off.values())})"):
+            st.write(f"- {off['hidden']} firewall(s) of customers hidden by a super admin (Admin: Customers)\n"
+                     f"- {off['not_listed']} firewall(s) whose customer isn't on the Partner Console list\n"
+                     f"- {off['inactive']} firewall(s) of customers no longer active\n"
+                     f"- {off['refused']} firewall(s) of customers that refuse partner access\n"
+                     f"- {off['not_read']} firewall(s) in the licence list but not read from the customer yet "
+                     "(see Data status for customers that were skipped)")
+    body()
+    footer()
+
+
+def page_admin_firewalls():
+    acc = need("firewall_manager")
+    st.title("Admin: which customers' firewalls do we manage?")
+    page_help(pagehelp.admin_firewalls())
+    df = fwrules.admin_table(con())
+    if df.empty:
+        st.info("No customers with firewalls yet. The firewall collector fills this in once it has run.")
+        return
+    q = st.text_input("Find a customer", key="fw_admin_find")
+    view = (df[df["Customer"].str.contains(q, case=False, regex=False)] if q else df).reset_index(drop=True)
+    edited = st.data_editor(
+        view, hide_index=True, width="stretch", key=f"fw_admin-{q}",
+        disabled=["tenant_id", "Customer", "Firewall licences", "Rule says", "Shown as", "Changed by", "Changed"],
+        column_config={
+            "tenant_id": None,
+            "Override": st.column_config.SelectboxColumn(
+                options=["auto", "managed", "monitor"], required=True,
+                help="auto follows the rule (Managed when any firewall is Flex); managed or monitor fixes it"),
+        })
+    if st.button("Save changes", type="primary", key="fw_admin_save"):
+        acc = need("firewall_manager")      # re-check on the server at the moment of saving
+        before = view.set_index("tenant_id")
+        shown = fwrules.customers(con())       # fresh: names and visibility come from the database, not the browser
+        todo = []
+        for _, row in edited.iterrows():
+            tid = row["tenant_id"]
+            if tid not in before.index or tid not in shown or row["Override"] not in ("auto", "managed", "monitor"):
+                st.error("One of these customers can't be changed (hidden meanwhile?). Nothing was saved.")
+                st.stop()
+            was = shown[tid]["fw_override"]
+            if row["Override"] != before.loc[tid, "Override"]:
+                todo.append((tid, row["Override"], was))
+        saved = []
+        try:
+            for tid, new, was in todo:
+                db.save_fw_override(con(), tid, new, acc["username"])
+                name = fwrules.rules.tenant_name(shown[tid])
+                audit.record("firewall flag changed", acc, IP, tenant_id=tid, tenant=name, override=new,
+                             was_override=was)
+                saved.append(name)
+        except Exception as e:
+            st.error(f"Saving stopped ({type(e).__name__}). Saved so far: {', '.join(saved) or 'none'}.")
+            st.stop()
+        st.success(f"Saved {len(todo)} change(s)." if todo else "Nothing had changed.")
+        if todo:
+            time.sleep(0.5)
+            st.rerun()
 
 
 def page_status():
@@ -634,12 +753,16 @@ def main():
         pages["Dashboard"] = [st.Page(page_cases, title="Open cases", icon="🗂️", url_path="cases", default=True),
                               st.Page(page_detections, title="Detections", icon="🚨", url_path="detections"),
                               st.Page(page_status, title="Data status", icon="⏱️", url_path="status")]
+        if config.FIREWALLS_ENABLED:
+            pages["Dashboard"].insert(2, st.Page(page_firewalls, title="Firewalls", icon="🧱", url_path="firewalls"))
         pages["Wallboard (TV screens)"] = [
             st.Page(page_wall_cases, title="Cases wall", icon="📺", url_path="wall-cases"),
             st.Page(page_wall_detections, title="Detections wall", icon="📺", url_path="wall-detections")]
     admin = []
     if roles & {"customer_manager", "super_admin"}:
         admin.append(st.Page(page_tenants, title="Customers", icon="🏢", url_path="admin-customers"))
+    if "firewall_manager" in roles and config.FIREWALLS_ENABLED:
+        admin.append(st.Page(page_admin_firewalls, title="Firewalls", icon="🔥", url_path="admin-firewalls"))
     if "settings_admin" in roles:
         admin += [st.Page(page_display, title="Columns and labels", icon="🧱", url_path="admin-display"),
                   st.Page(page_setup, title="Settings and audit", icon="🔒", url_path="admin-setup")]

@@ -74,6 +74,10 @@ SPECS = [
           "SVRCIXAMTR-STD-MSP", "MDR-BUNDLE-MSP", "SVRMDR-BUNDLE-MSP"]),
     Spec("COLLECT_PRODUCT_CODES", "Managed rule", "Product codes whose customers have cases and detections "
          "(empty = the same as above)", "codes", []),
+    Spec("FW_TERM_WARN_DAYS", "Firewalls", "Firewall term ending soon: within (days, amber)", "int", 30, 1, 365),
+    Spec("FW_TERM_NOTICE_DAYS", "Firewalls", "Firewall term ending: within (days, light yellow)", "int", 90, 1, 730),
+    Spec("FW_STALE_HOURS", "Firewalls", "Flag a firewall that hasn't reported its licences for (hours)", "int",
+         24, 1, 720),
     Spec("CREDENTIAL_WARN_DAYS", "Reminders", "Warn this many days before the Sophos key expires", "int",
          60, 1, 365),
 ]
