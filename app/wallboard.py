@@ -10,9 +10,11 @@ import html
 import re
 from zoneinfo import ZoneInfo
 
+import pandas as pd
+
 from . import config
 
-# Tony's severity colours (background, text)
+# Severity colours (background, text)
 SEV = {"critical": ("Critical", "#d63d00", "#fff"), "high": ("High", "#ec6500", "#000"),
        "medium": ("Medium", "#ff8f00", "#000"), "low": ("Low", "#696a6b", "#fff"),
        "informational": ("Info", "#9aa0a6", "#000")}
@@ -145,3 +147,77 @@ def page(data, labels, address="", now=None):
             f'<div class="right"><h2>BY CUSTOMER · worst severity first</h2>{table}'
             f'<div class="more">{e(" · ".join(more))}</div></div></div>'
             f'<div class="ft"><span>{e(foot)}</span><span>{e(clock)}</span></div></div>')
+
+
+# ------------------------------------------------------------------ firewalls --
+FW_TINT = {0: "#d63d0080", 1: "#d63d0080", 2: "#ec650059", 3: "#ff8f0033"}
+
+
+def _clock(now):
+    try:
+        return now.astimezone(ZoneInfo(config.TZ)).strftime("%A %b %-d · %H:%M")
+    except Exception:
+        return now.strftime("%A %b %-d · %H:%M UTC")
+
+
+def firewall_page(df, status, address="", now=None, rows=None):
+    """The /wall-firewalls screen. df: fwrules.firewalls(); status: views.pull_status() entries for
+    'firewalls' and 'firmware'. Firewalls needing attention are listed (most urgent first); the
+    rest are counted. No serial numbers, IP addresses or locations: anyone on the viewer networks
+    can see this screen."""
+    brand = config.BRAND_COLOR if COLOUR.fullmatch(config.BRAND_COLOR or "") else "#2563eb"
+    icon = config.BRAND_ICON if config.BRAND_ICON and len(config.BRAND_ICON) <= 4 else ""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    rows = rows or config.WALL_ROWS
+    fw, fm = status["firewalls"], status["firmware"]
+    n = len(df)
+    if n:
+        term = df["_term_days"]
+        c = {"down": int((df["_attention"] == 0).sum()), "fault": int((df["HA"] == "Fault").sum()),
+             "update": int((df["Update to"] != "").sum()),
+             "term": int((term.notna() & (term <= config.FW_TERM_WARN_DAYS) & (term >= 0)).sum()),
+             "flex": int((df["_licence"] == "flex").sum()), "termfw": int((df["_licence"] == "term").sum())}
+    else:
+        c = dict.fromkeys(("down", "fault", "update", "term", "flex", "termfw"), 0)
+    tiles = "".join([
+        _tile(c["down"], "Disconnected", "#d63d00", "#fff", not c["down"]),
+        _tile(c["fault"], "HA fault", "#d63d00", "#fff", not c["fault"]),
+        _tile(c["update"], "Update available", "#ec6500", "#000", not c["update"]),
+        _tile(c["term"], f"Term ends ≤ {config.FW_TERM_WARN_DAYS} days", "#ff8f00", "#000", not c["term"]),
+        _tile(c["flex"], "Flex firewalls", "#2a3344", "#fff"),
+        _tile(c["termfw"], "Term firewalls", "#2a3344", "#fff"),
+        _tile(n - c["down"], "Connected", "#57ee9b", "#000"),
+        _tile(n, "Total firewalls", "#2a3344", "#fff"),
+    ])
+    need = df[df["_attention"] < 4] if n else df
+    cols = ["Customer", "Firewall", "Licence · Group", "Connection", "HA", "Firmware", "Update to", "Term ends"]
+    head = "<tr>" + "".join(f'<th class="l">{e(c)}</th>' for c in cols) + "</tr>"
+    body = ""
+    for _, r in need.head(rows).iterrows():
+        tint = f' style="background:{FW_TINT[int(r["_attention"])]}"'
+        def v(k, blank=""):
+            return blank if pd.isna(r[k]) or r[k] == "" else r[k]
+        cells = [v("Customer"), v("Firewall"), f'{v("Licence")} · {v("Group")}', v("Connection"),
+                 v("HA", "–"), v("Firmware"), v("Update to", "–"), v("Term ends", "–")]
+        body += "<tr>" + "".join(f'<td class="l"{tint if i < 2 else ""}>{"<b>" if i == 0 else ""}{e(c)}'
+                                 f'{"</b>" if i == 0 else ""}</td>' for i, c in enumerate(cells)) + "</tr>"
+    more = []
+    if len(need) > rows:
+        more.append(f"and {len(need) - rows} more needing attention")
+    if n - len(need):
+        more.append(f"{n - len(need)} firewall(s) connected, up to date, with no term ending in "
+                    f"{config.FW_TERM_NOTICE_DAYS} days")
+    table = f"<table>{head}{body}</table>" if len(need) else \
+        '<div class="none">Every firewall is connected and up to date.</div>'
+    late = (f'<div class="late">⚠ Not up to date: firewalls last pulled {e(fw["last_ok_short"])}. '
+            "Check Data status.</div>" if fw["overdue"] else "")
+    addr = f'<br><span class="pill">{e(address)}</span>' if address else ""
+    return (f'<div class="wall" style="--brand:{brand}">'
+            f'<div class="hd"><div class="brand">{e(icon)} {e(config.BRAND_NAME)}</div><div class="ttl">Firewalls</div>'
+            f'<div class="meta">Firewalls last pulled {e(fw["last_ok_short"])} · firmware checked '
+            f'{e(fm["last_ok_short"])} · refreshes every {config.WALL_REFRESH_SECONDS} s{addr}</div></div>{late}'
+            f'<div class="body"><div class="left"><h2 class="c">SUMMARY</h2><div class="tiles">{tiles}</div></div>'
+            f'<div class="right"><h2>NEEDS ATTENTION · disconnected and HA faults first</h2>{table}'
+            f'<div class="more">{e(" · ".join(more))}</div></div></div>'
+            f'<div class="ft"><span>Customers on the Partner Console list · Group = firewall Managed flag '
+            f'(Flex = Managed unless changed)</span><span>{e(_clock(now))}</span></div></div>')
