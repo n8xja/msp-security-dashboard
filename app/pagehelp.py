@@ -91,8 +91,18 @@ def status():
   Detections: every {config.DETECTIONS_EVERY_MINUTES} minutes.
 - A customer is "skipped" when Sophos refuses access (for example partner access switched off, or no XDR).
   The reason is shown; it is tried again at the next pull.{_console_notes()}
-- Data older than {config.RETENTION_DAYS} days is removed automatically (open cases are always kept).
+- Data older than {config.RETENTION_DAYS} days is removed automatically (open cases are always kept).{_firewall_notes()}
 """
+
+
+def _firewall_notes():
+    if not config.FIREWALLS_ENABLED:
+        return ""
+    return f"""
+- **Firewalls** are read by their own collector with its own read-only key: the firewall licence list every
+  {config.TENANTS_EVERY_HOURS} hours, each customer's firewalls every {config.FIREWALLS_EVERY_MINUTES} minutes,
+  and firmware updates every {config.FIRMWARE_EVERY_HOURS} hours. Only customers in the Partner Console's list
+  that have a firewall licence, aren't hidden, and haven't refused access are asked."""
 
 
 def tenants(w=None):

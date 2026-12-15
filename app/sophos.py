@@ -80,12 +80,14 @@ def check_host(api_host):
 
 
 class Sophos:
-    def __init__(self, client_id=None, client_secret=None, session=None, sleep=time.sleep):
+    def __init__(self, client_id=None, client_secret=None, session=None, sleep=time.sleep,
+                 names="SOPHOS_CLIENT_ID and SOPHOS_CLIENT_SECRET"):
         self.client_id = client_id or config.SOPHOS_CLIENT_ID
         self.client_secret = client_secret or config.SOPHOS_CLIENT_SECRET
+        self.names = names
         if config.credential_state(self.client_id) == "missing" or \
                 config.credential_state(self.client_secret) == "missing":
-            raise SophosError("SOPHOS_CLIENT_ID and SOPHOS_CLIENT_SECRET must be set in the .env file")
+            raise SophosError(f"{names} must be set in the .env file")
         self.session = session or requests.Session()
         self.sleep = sleep
         self._token = None
@@ -112,7 +114,7 @@ class Sophos:
             break
         if r.status_code != 200:
             raise SophosError(f"Sign-in to Sophos failed (HTTP {r.status_code} {_error_code(r)}). "
-                              "Check SOPHOS_CLIENT_ID and SOPHOS_CLIENT_SECRET in .env.", r.status_code)
+                              f"Check {self.names} in .env.", r.status_code)
         try:
             d = r.json()
             self._token = d["access_token"]

@@ -61,6 +61,20 @@ TENANT_API_KEY = _env("TENANT_API_KEY")
 TENANT_API_CA = _env("TENANT_API_CA", "/certs/api-ca.crt")
 TENANT_API_KEY_FORMAT = re.compile(r"mpc_[A-Za-z0-9_-]{8,200}")
 
+# ---------------------------------------------------------------- firewalls --
+# The firewall module (Firewalls page, fw-collector). Off unless FIREWALLS_ENABLED=true.
+# fw-collector has its own read-only Sophos key, FW_CLIENT_ID / FW_CLIENT_SECRET; it is
+# the only container that receives it.
+_fw = _env("FIREWALLS_ENABLED", "false").lower()
+FIREWALLS_ENABLED = _fw in ("true", "yes", "1", "on")
+if _fw not in ("true", "yes", "1", "on", "false", "no", "0", "off", ""):
+    PROBLEMS.append(f"FIREWALLS_ENABLED={_fw} should be true or false; using false.")
+FW_CLIENT_ID = _env("FW_CLIENT_ID")
+FW_CLIENT_SECRET = _env("FW_CLIENT_SECRET")
+FW_CREDENTIAL_CREATED = _env("FW_CREDENTIAL_CREATED")
+FIREWALLS_EVERY_MINUTES = _int("FIREWALLS_EVERY_MINUTES", 15, 5, 1440)
+FIRMWARE_EVERY_HOURS = _int("FIRMWARE_EVERY_HOURS", 6, 1, 168)
+
 # ----------------------------------------------------------------- schedule --
 CASES_EVERY_MINUTES = _int("CASES_EVERY_MINUTES", 5, 1, 1440)
 DETECTIONS_EVERY_MINUTES = _int("DETECTIONS_EVERY_MINUTES", 15, 1, 1440)
@@ -182,6 +196,17 @@ def credential_state(value):
     return "missing" if not value or value.startswith(PLACEHOLDER) else "set"
 
 
+def check_firewalls():
+    """Problems that stop fw-collector (its own key). Empty means it can run."""
+    problems = []
+    if credential_state(FW_CLIENT_ID) == "missing" or credential_state(FW_CLIENT_SECRET) == "missing":
+        problems.append("FW_CLIENT_ID and FW_CLIENT_SECRET (the firewall collector's read-only Sophos key) "
+                        "are missing. Run  bash setup.sh  and answer the firewall questions.")
+    if TENANT_SOURCE != "console":
+        problems.append("The firewall module needs TENANT_SOURCE=console (the Partner Console's customer list).")
+    return problems
+
+
 def check(need_secret=True, need_tenant_key=False):
     """Plain-words list of settings problems. Empty means all good.
 
@@ -195,6 +220,12 @@ def check(need_secret=True, need_tenant_key=False):
             problems.append("SOPHOS_CLIENT_SECRET is missing. Run  bash setup.sh  and paste your read-only API client secret.")
     if SOPHOS_CREDENTIAL_CREATED and not re.match(r"^\d{4}-\d{2}-\d{2}$", SOPHOS_CREDENTIAL_CREATED):
         problems.append("SOPHOS_CREDENTIAL_CREATED must look like 2026-12-03.")
+    if FW_CREDENTIAL_CREATED and not re.match(r"^\d{4}-\d{2}-\d{2}$", FW_CREDENTIAL_CREATED):
+        problems.append("FW_CREDENTIAL_CREATED must look like 2026-12-03.")
+    if FIREWALLS_ENABLED and TENANT_SOURCE != "console":
+        problems.append("FIREWALLS_ENABLED=true needs the customer list from the Partner Console "
+                        "(TENANT_SOURCE=console): firewalls are only read for customers the console lists. "
+                        "Run  bash setup.sh  and answer y to the Partner Console question.")
     if PROBE_TENANT_ID and not UUID.match(PROBE_TENANT_ID):
         problems.append("PROBE_TENANT_ID must be a tenant ID like 1a2b3c4d-1111-2222-3333-444455556666, or empty.")
     # Only the collector receives the Partner Console key; the probe and web never do.

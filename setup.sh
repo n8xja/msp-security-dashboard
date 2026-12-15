@@ -274,6 +274,71 @@ else
   set_value COMPOSE_FILE "docker-compose.yml"
 fi
 
+# 9. Firewall monitoring (its own collector and its own read-only key)
+echo
+echo "9. Firewalls: show your customers' Sophos firewalls (connection, HA, firmware updates, Flex or term)?"
+old=$(current FIREWALLS_ENABLED)
+if [ "$(current TENANT_SOURCE)" != "console" ]; then
+  echo "   This needs the customer list from the Partner Console (question 8), so it stays off."
+  set_value FIREWALLS_ENABLED false
+  set_value FW_CLIENT_ID ""
+  set_value FW_CLIENT_SECRET ""
+else
+  default="n"; [ "$old" = "true" ] && default="y"
+  read -e -r -p "   Turn on firewall monitoring? [${default^^}/$([ "$default" = y ] && echo n || echo y)] " answer
+  answer="${answer:-$default}"
+  if [[ "$answer" =~ ^[Yy] ]]; then
+    echo "   The firewall collector uses its own read-only Sophos API key, so each key can be"
+    echo "   replaced or switched off on its own (INSTALL.md, \"Turning on firewall monitoring\")."
+    echo "   Type  same  to use the key from questions 1 and 2 instead."
+    old=$(current FW_CLIENT_ID)
+    while true; do
+      read -e -r -p "   Firewall key Client ID${old:+ [keep current]}: " answer
+      answer="${answer//[[:space:]]/}"
+      if [ -z "$answer" ] && [ -n "$old" ]; then break; fi
+      if [ "$answer" = "same" ]; then
+        if ! [[ "$(current SOPHOS_CLIENT_ID)" =~ ^[A-Za-z0-9-]{8,80}$ ]] || ! [[ "$(current SOPHOS_CLIENT_SECRET)" =~ ^[A-Za-z0-9._~+/=-]{8,200}$ ]]; then
+          echo "   The key from questions 1 and 2 isn't set yet. Paste a Client ID instead."
+          continue
+        fi
+        echo "   Note: the firewall collector will then hold the same key as the main collector."
+        set_value FW_CLIENT_ID "$(current SOPHOS_CLIENT_ID)"
+        set_value FW_CLIENT_SECRET "$(current SOPHOS_CLIENT_SECRET)"
+        set_value FW_CREDENTIAL_CREATED "$(current SOPHOS_CREDENTIAL_CREATED)"
+        echo "   Using the same key."
+        break
+      fi
+      if [[ "$answer" =~ ^[A-Za-z0-9-]{8,80}$ ]]; then
+        set_value FW_CLIENT_ID "$answer"
+        oldsecret=$(current FW_CLIENT_SECRET)
+        while true; do
+          read -r -s -p "   Firewall key Client Secret (nothing shows while you paste)${oldsecret:+ [keep current]}: " answer
+          echo
+          answer=$(erase_keys "$answer")
+          answer="${answer//[[:space:]]/}"
+          if [ -z "$answer" ] && [ -n "$oldsecret" ]; then break; fi
+          if [[ "$answer" =~ ^[A-Za-z0-9._~+/=-]{8,200}$ ]]; then set_value FW_CLIENT_SECRET "$answer"; echo "   Secret saved."; break; fi
+          echo "   That doesn't look like a Client Secret. Copy it again from where you noted it."
+        done
+        default="$(current FW_CREDENTIAL_CREATED)"; default="${default:-$(date +%F)}"
+        while true; do
+          read -e -r -p "   Date you created the firewall key, like 2026-12-03 [$default]: " answer
+          answer="${answer:-$default}"
+          if [[ "$answer" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [ "$(date -d "$answer" +%F 2>/dev/null)" = "$answer" ]; then set_value FW_CREDENTIAL_CREATED "$answer"; break; fi
+          echo "   Please type it as year-month-day, for example 2026-12-03."
+        done
+        break
+      fi
+      echo "   That doesn't look like a Client ID. Copy it again from Sophos Central, or type  same."
+    done
+    set_value FIREWALLS_ENABLED true
+  else
+    set_value FIREWALLS_ENABLED false
+    set_value FW_CLIENT_ID ""          # a key that isn't used shouldn't sit in any container
+    set_value FW_CLIENT_SECRET ""
+  fi
+fi
+
 echo
 echo "Settings saved in .env (only you can read it)."
 echo

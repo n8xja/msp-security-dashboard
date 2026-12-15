@@ -237,7 +237,7 @@ def page_status():
     def body():
         still_allowed()
         status = views.pull_status(con())
-        rows = [{"Data": k.capitalize(), "Last successful pull": s["last_ok"],
+        rows = [{"Data": views.KIND_NAMES[k], "Last successful pull": s["last_ok"],
                  "State": "Running now" if s["running"] else ("Asked for" if s["requested"] else
                                                               ("Overdue" if s["overdue"] else "OK")),
                  "Next scheduled": s["next"], "Last result": s["last_message"]}
@@ -269,6 +269,18 @@ def page_status():
                 db.request_pull(con(), kind, acc["username"])
                 audit.record("pull requested", acc, IP, kind=kind)
                 st.success(f"Asked for: {label.lower()}. Refresh this page in a minute to see it finish.")
+        if config.FIREWALLS_ENABLED:
+            st.caption("Firewalls (the firewall collector):")
+            cols = st.columns(4)
+            for i, (kind, label) in enumerate([("fw_licences", "Pull firewall licences"),
+                                               ("firewalls", "Pull firewalls"),
+                                               ("firmware", "Check firmware now"),
+                                               ("fw_all", "Pull all firewall data")]):
+                if cols[i].button(label, key=f"pull-{kind}", use_container_width=True):
+                    acc = need("data_operator")    # re-check on the server at the moment of the click
+                    db.request_pull(con(), kind, acc["username"])
+                    audit.record("pull requested", acc, IP, kind=kind)
+                    st.success(f"Asked for: {label.lower()}. Refresh this page in a minute to see it finish.")
     footer()
 
 
@@ -425,6 +437,12 @@ def page_setup():
         st.warning(f"Sophos API key: {msg} Make a new read-only key and run  bash setup.sh.")
     else:
         st.write(f"Sophos API key: {msg}")
+    if config.FIREWALLS_ENABLED:
+        days, msg = views.credential_age(config.FW_CREDENTIAL_CREATED)
+        if days is None or days < config.CREDENTIAL_WARN_DAYS:
+            st.warning(f"Firewall API key: {msg} Make a new read-only key and run  bash setup.sh.")
+        else:
+            st.write(f"Firewall API key: {msg}")
     st.write(f"People can view without signing in from: "
              f"{', '.join(str(n) for n in config.VIEWER_NETWORKS) or 'nowhere (sign-in required everywhere)'}")
     settings_editor()

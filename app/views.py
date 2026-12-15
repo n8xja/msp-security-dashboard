@@ -185,16 +185,24 @@ def wall(con, kind, now=None, rows=None):
     return out
 
 
+KIND_NAMES = {"tenants": "Tenants", "cases": "Cases", "detections": "Detections",
+              "fw_licences": "Firewall licences", "firewalls": "Firewalls", "firmware": "Firmware updates"}
+
+
 def pull_status(con, now=None):
     """Per kind: last successful pull, whether it's overdue, running, next due."""
     now = now or dt.datetime.now(UTC)
     every = {"tenants": dt.timedelta(hours=config.TENANTS_EVERY_HOURS),
              "cases": dt.timedelta(minutes=config.CASES_EVERY_MINUTES),
-             "detections": dt.timedelta(minutes=config.DETECTIONS_EVERY_MINUTES)}
+             "detections": dt.timedelta(minutes=config.DETECTIONS_EVERY_MINUTES),
+             "fw_licences": dt.timedelta(hours=config.TENANTS_EVERY_HOURS),
+             "firewalls": dt.timedelta(minutes=config.FIREWALLS_EVERY_MINUTES),
+             "firmware": dt.timedelta(hours=config.FIRMWARE_EVERY_HOURS)}
+    kinds = db.ALL_KINDS if config.FIREWALLS_ENABLED else db.KINDS
     out = {}
-    pulls = db.last_pulls(con)
+    pulls = db.last_pulls(con, kinds)
     pending = db.pending_requests(con)
-    for kind in db.KINDS:
+    for kind in kinds:
         p = pulls[kind]
         ok_t = rules.parse_time((p["last_ok"] or {}).get("finished"))
         last_start = rules.parse_time((p["last"] or {}).get("started"))
@@ -233,8 +241,10 @@ def skipped_tenants(con):
                          "LEFT JOIN tenant_settings s ON s.tenant_id = t.id "
                          "WHERE p.last_status != 'ok' AND t.status='active' AND COALESCE(s.hidden,0)=0"):
         r = dict(r)
-        if r["tenant_id"] in left_out:
+        if r["kind"] in ("cases", "detections") and r["tenant_id"] in left_out:
             continue                   # not asked any more: no XDR or MDR
+        if r["kind"] in db.FW_KINDS and not config.FIREWALLS_ENABLED:
+            continue
         rows.append({"Customer": rules.tenant_name(r), "What": r["kind"], "Why": r["last_status"],
                      "Last tried": local(r["last_try"]), "Last success": local(r["last_ok"]) or "never"})
     return pd.DataFrame(rows, columns=["Customer", "What", "Why", "Last tried", "Last success"])

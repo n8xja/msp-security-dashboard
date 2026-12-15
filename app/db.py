@@ -67,13 +67,52 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT,                    -- JSON text, as typed on Admin -> Settings and audit
     changed_by TEXT, changed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS firewalls (
+    id TEXT PRIMARY KEY,           -- Sophos's firewall ID
+    tenant_id TEXT,
+    serial TEXT,                   -- upper-cased
+    name TEXT, hostname TEXT, model TEXT, firmware TEXT,
+    connected INTEGER, suspended INTEGER,
+    managing_status TEXT, reporting_status TEXT,
+    cluster_id TEXT, cluster_mode TEXT, cluster_status TEXT, peer_serial TEXT,
+    group_id TEXT,
+    state_changed_at TEXT,
+    raw TEXT, fetched_at TEXT
+);
+CREATE INDEX IF NOT EXISTS firewalls_tenant ON firewalls (tenant_id);
+CREATE INDEX IF NOT EXISTS firewalls_serial ON firewalls (serial);
+CREATE TABLE IF NOT EXISTS firewall_firmware (
+    firewall_id TEXT PRIMARY KEY,
+    tenant_id TEXT,
+    current TEXT,
+    upgrade_to TEXT,               -- comma-separated versions offered, newest last; '' = up to date
+    checked_at TEXT,
+    raw TEXT
+);
+CREATE TABLE IF NOT EXISTS firmware_versions (
+    version TEXT PRIMARY KEY,
+    size TEXT, news TEXT, bugs TEXT,   -- news and bugs: JSON lists of text from Sophos
+    seen_at TEXT
+);
+CREATE TABLE IF NOT EXISTS firewall_licences (
+    serial TEXT PRIMARY KEY,       -- upper-cased
+    tenant_id TEXT, billing_tenant_id TEXT,
+    model TEXT, model_type TEXT,
+    last_seen_at TEXT,             -- when Sophos last heard from the firewall about its licences
+    licence_class TEXT,            -- flex | term | trial | none (see fwcollector.licence_class)
+    term_end TEXT,                 -- end date of the term subscription that runs out first, if any
+    raw TEXT, fetched_at TEXT
+);
+CREATE INDEX IF NOT EXISTS firewall_licences_tenant ON firewall_licences (tenant_id);
 CREATE TABLE IF NOT EXISTS pull_requests (
-    kind TEXT PRIMARY KEY,         -- tenants | cases | detections
+    kind TEXT PRIMARY KEY,         -- tenants | cases | detections | fw_licences | firewalls | firmware
     requested_at TEXT, requested_by TEXT
 );
 """
 
-KINDS = ("tenants", "cases", "detections")
+KINDS = ("tenants", "cases", "detections")                  # the collector
+FW_KINDS = ("fw_licences", "firewalls", "firmware")         # the firewall collector (fw-collector)
+ALL_KINDS = KINDS + FW_KINDS
 
 
 def now():
@@ -105,19 +144,22 @@ def _migrate(con):
 
 # ------------------------------------------------------------ pull requests --
 def request_pull(con, kind, who):
-    kinds = KINDS if kind == "all" else (kind,)
+    kinds = {"all": KINDS, "fw_all": FW_KINDS}.get(kind, (kind,))
     for k in kinds:
-        if k not in KINDS:
+        if k not in ALL_KINDS:
             raise ValueError(k)
         con.execute("INSERT OR REPLACE INTO pull_requests (kind, requested_at, requested_by) VALUES (?,?,?)",
                     (k, now(), who))
     con.commit()
 
 
-def take_requests(con):
-    """{kind: requested_by} for every pending request, and clears them."""
-    rows = {r["kind"]: r["requested_by"] for r in con.execute("SELECT * FROM pull_requests")}
-    con.execute("DELETE FROM pull_requests")
+def take_requests(con, kinds=KINDS):
+    """{kind: requested_by} for pending requests of these kinds, and clears them (each collector
+    takes only its own kinds)."""
+    marks = ",".join("?" * len(kinds))
+    rows = {r["kind"]: r["requested_by"]
+            for r in con.execute(f"SELECT * FROM pull_requests WHERE kind IN ({marks})", kinds)}
+    con.execute(f"DELETE FROM pull_requests WHERE kind IN ({marks})", kinds)    # marks: '?' only
     con.commit()
     return rows
 
@@ -139,10 +181,10 @@ def finish_pull(con, pull_id, ok, done, skipped, message=""):
     con.commit()
 
 
-def last_pulls(con):
+def last_pulls(con, kinds=KINDS):
     """{kind: {'last_ok': row or None, 'running': row or None, 'last': row or None}}"""
     out = {}
-    for k in KINDS:
+    for k in kinds:
         ok = con.execute("SELECT * FROM pulls WHERE kind=? AND ok=1 ORDER BY id DESC LIMIT 1", (k,)).fetchone()
         last = con.execute("SELECT * FROM pulls WHERE kind=? ORDER BY id DESC LIMIT 1", (k,)).fetchone()
         running = last if last is not None and last["finished"] is None else None
@@ -151,10 +193,11 @@ def last_pulls(con):
     return out
 
 
-def mark_unfinished_pulls(con):
-    """At collector start: any pull still 'running' was interrupted (e.g. a restart)."""
+def mark_unfinished_pulls(con, kinds=KINDS):
+    """At collector start: any of its pulls still 'running' was interrupted (e.g. a restart)."""
+    marks = ",".join("?" * len(kinds))
     con.execute("UPDATE pulls SET finished=?, ok=0, message='Interrupted (the collector restarted)' "
-                "WHERE finished IS NULL", (now(),))
+                f"WHERE finished IS NULL AND kind IN ({marks})", (now(), *kinds))
     con.commit()
 
 
