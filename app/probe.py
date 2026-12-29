@@ -2,6 +2,7 @@
 
 Run it with:  bash probe-api.sh                (cases and detections)
               bash probe-api.sh --firewalls    (firewalls, firewall licences, firmware check, alerts)
+              bash probe-api.sh --fusion       (the new Sophos Fusion API, see probe_fusion.py)
 
 It prints only HTTP status codes, field names, counts and Sophos's own
 category values (such as severity or licence type). It never prints customer
@@ -14,6 +15,7 @@ import sys
 from collections import Counter
 
 from . import config
+from .probe_fusion import run_fusion
 from .rules import product_codes
 from .sophos import Sophos, SophosError, safe_word
 
@@ -441,9 +443,9 @@ def run_firewalls(api, rep, wanted_id=""):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    firewalls = "--firewalls" in argv
+    firewalls, fusion = "--firewalls" in argv, "--fusion" in argv
     rep = Report()
-    rep.write("MSP Security Dashboard: API probe" + (" (firewalls)" if firewalls else ""))
+    rep.write("MSP Security Dashboard: API probe" + (" (firewalls)" if firewalls else " (Sophos Fusion)" if fusion else ""))
     rep.write("Prints status codes, field names and category values only. "
               "No customer names, IDs or secrets.\n")
     problems = config.check()
@@ -457,7 +459,10 @@ def main(argv=None):
         rep.write(str(e))
         return 2
     try:
-        return (run_firewalls if firewalls else run)(api, rep, config.PROBE_TENANT_ID)
+        return (run_firewalls if firewalls else run_fusion if fusion else run)(api, rep, config.PROBE_TENANT_ID)
+    except KeyboardInterrupt:
+        rep.write("Stopped by you before the end.")
+        return 3
     except Exception as e:  # never show a traceback: it could quote Sophos data
         rep.write(f"Stopped by an unexpected error ({type(e).__name__}). Paste this output into the chat.")
         return 3
