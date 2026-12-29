@@ -4,6 +4,7 @@
 #   sudo bash probe-api.sh               cases and detections
 #   sudo bash probe-api.sh --firewalls   firewalls, firewall licences, firmware check, firewall alerts
 #   sudo bash probe-api.sh --fusion      the new Sophos Fusion API (cases and detections); takes about 5 minutes
+#   sudo bash probe-api.sh --fusion-compare   the older API and Fusion side by side; takes about 15 minutes
 set -eo pipefail
 cd "$(dirname "$0")"
 
@@ -19,7 +20,8 @@ case "${1:-}" in
   "") ;;
   --firewalls) MODE=(python -m app.probe --firewalls); OUT=probe-firewalls-output.txt ;;
   --fusion) MODE=(python -m app.probe --fusion); OUT=probe-fusion-output.txt ;;
-  *) echo "Unknown option: $1   (use no option, --firewalls or --fusion)"; exit 1 ;;
+  --fusion-compare) MODE=(python -m app.probe --fusion-compare); OUT=probe-fusion-compare-output.txt ;;
+  *) echo "Unknown option: $1   (use no option, --firewalls, --fusion or --fusion-compare)"; exit 1 ;;
 esac
 
 echo "Building the probe (the first time takes a minute or two)..."

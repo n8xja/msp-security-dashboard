@@ -3,6 +3,7 @@
 Run it with:  bash probe-api.sh                (cases and detections)
               bash probe-api.sh --firewalls    (firewalls, firewall licences, firmware check, alerts)
               bash probe-api.sh --fusion       (the new Sophos Fusion API, see probe_fusion.py)
+              bash probe-api.sh --fusion-compare   (classic and Fusion side by side, see probe_compare.py)
 
 It prints only HTTP status codes, field names, counts and Sophos's own
 category values (such as severity or licence type). It never prints customer
@@ -10,11 +11,13 @@ names, IDs, case titles, device names, user names or secrets, so the output is
 safe to paste into a chat.
 """
 import datetime as dt
+import logging
 import re
 import sys
 from collections import Counter
 
 from . import config
+from .probe_compare import run_compare
 from .probe_fusion import run_fusion
 from .rules import product_codes
 from .sophos import Sophos, SophosError, safe_word
@@ -443,9 +446,11 @@ def run_firewalls(api, rep, wanted_id=""):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    firewalls, fusion = "--firewalls" in argv, "--fusion" in argv
+    checks = {"--firewalls": (" (firewalls)", run_firewalls), "--fusion": (" (Sophos Fusion)", run_fusion),
+              "--fusion-compare": (" (classic and Fusion compared)", run_compare)}
+    title, check = next((checks[a] for a in argv if a in checks), ("", run))
     rep = Report()
-    rep.write("MSP Security Dashboard: API probe" + (" (firewalls)" if firewalls else " (Sophos Fusion)" if fusion else ""))
+    rep.write("MSP Security Dashboard: API probe" + title)
     rep.write("Prints status codes, field names and category values only. "
               "No customer names, IDs or secrets.\n")
     problems = config.check()
@@ -459,7 +464,7 @@ def main(argv=None):
         rep.write(str(e))
         return 2
     try:
-        return (run_firewalls if firewalls else run_fusion if fusion else run)(api, rep, config.PROBE_TENANT_ID)
+        return check(api, rep, config.PROBE_TENANT_ID)
     except KeyboardInterrupt:
         rep.write("Stopped by you before the end.")
         return 3
@@ -469,4 +474,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)       # log lines may hold a tenant ID, and this output gets shared
     sys.exit(main())
