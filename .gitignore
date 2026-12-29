@@ -18,3 +18,4 @@ __pycache__/
 probe-output.txt
 probe-firewalls-output.txt
 probe-fusion-output.txt
+probe-fusion-compare-output.txt

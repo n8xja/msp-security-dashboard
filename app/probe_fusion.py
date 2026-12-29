@@ -57,7 +57,11 @@ WORDS = {w.replace(" ", ""): w for w in (
     "security investigation", "investigation", "incident", "threat hunt", "health", "managed", "active threat",
     "true positive", "true positive benign", "true positive malicious", "false positive", "benign", "malicious",
     "suspicious", "inconclusive", "authorized activity", "not actionable", "other", "suppressed", "none",
+    "draft", "waiting", "waiting on customer", "awaiting customer", "customer action required", "in review", "escalated",
+    "triage", "done", "completed", "cancelled", "duplicate", "remediated", "contained", "threat", "vulnerability",
+    "compliance", "not set", "undetermined", "unknown", "no threat found", "mdr investigation", "xdr investigation",
     "ok", "success", "partial", "failed", "error", "running", "finished", "timeout")}
+BAD_SEARCH = ("failed", "error", "timeout", "running", "pending", "partial", "cancelled")
 TYPES = ("Case", "Alert2", "AlertsMetadata")
 
 
@@ -157,10 +161,13 @@ class Fusion:
             raise SophosError("no cases in the answer")
         return d["cases"]
 
-    def detections(self, tenant, now, document=DETECTIONS_COUNT, size=1, days=7, **kw):
-        d = self.ask(tenant, document, {"in": {"cql_query": _cql(days, now), "limit": size, "offset": 0}}, **kw)
+    def detections(self, tenant, now, document=DETECTIONS_COUNT, size=1, days=7, cql="", **kw):
+        d = self.ask(tenant, document, {"in": {"cql_query": cql or _cql(days, now), "limit": size, "offset": 0}}, **kw)
         if not isinstance(d.get("detectionSearch"), dict):
             raise SophosError("no detections in the answer")
+        state = known(d["detectionSearch"].get("status"))
+        if state in BAD_SEARCH:          # a failed search also says "0 detections", which would mislead
+            raise SophosError(f"search status {state}")
         return d["detectionSearch"]
 
 
@@ -212,24 +219,32 @@ def check_access(fusion, tenants, rep, now):
     return ok
 
 
-def survey(fusion, tenants, rep, now):
+def survey(fusion, tenants, rep, now, most=MAX_TENANTS, step="4"):
     """Asks each customer how much Fusion holds. Returns [(tenant, cases, detections)], None = not readable."""
-    rows, answers = [], {"cases": Counter(), "detections": Counter()}
-    for t in tenants[:MAX_TENANTS]:
+    rows, answers, stopped = [], {"cases": Counter(), "detections": Counter()}, None
+    for t in tenants[:most]:
         got = {}
         for kind, call in (("cases", lambda: fusion.cases(t).get("totalCount")),
                            ("detections", lambda: _dict(fusion.detections(t, now).get("alerts")).get("total_results"))):
-            total, why = _try(call)
+            try:
+                total, why = _try(call)
+            except RateLimited as e:
+                stopped = e
+                break
             got[kind] = _count(total)
             answers[kind]["refused or failed: " + why if why else "no count given" if got[kind] is None
                           else "has data" if got[kind] else "answered, but empty"] += 1
+        if stopped:
+            break
         rows.append((t, got["cases"], got["detections"]))
     more = len(tenants) - len(rows)
-    rep.line("4. Customers asked", f"{len(rows)}" + (f" ({more} more not asked)" if more > 0 else ""))
+    rep.line(f"{step}. Customers asked", f"{len(rows)}" + (f" ({more} more not asked)" if more > 0 else ""))
     for kind, title in (("cases", "Fusion cases, any age"), ("detections", "Fusion detections, last 7 days")):
         rep.detail(f"{title} (number of customers):")
         for text, n in answers[kind].most_common():
             rep.detail(f"  {text}: {n}")
+    if stopped:                          # after showing what was learned so far
+        raise stopped
     return rows
 
 

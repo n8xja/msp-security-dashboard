@@ -268,6 +268,15 @@ It takes about 5 minutes, because it asks up to 60 customers slowly so the dashb
 
 The last line looks like `Result.... Fusion cases OK, Fusion detections OK, customers with Fusion data 4 of 60 asked`. The copy is saved in `probe-fusion-output.txt`. Paste everything into the chat, also if it says `NOT reachable`: that answer is just as useful.
 
+**The second Fusion check.** Once the first check says `OK`, this one compares the older API with Fusion for customers that have data in both:
+
+```
+cd ~/msp-security-dashboard
+sudo bash probe-api.sh --fusion-compare
+```
+
+It takes about 15 minutes, with a few quiet minutes near the start while it asks every customer. It prints only counts and known category words, never names, IDs or titles. The last line looks like `Result.... customers with Fusion data 9, compared in full 8`. The copy is saved in `probe-fusion-compare-output.txt`.
+
 ### Turning on firewall monitoring
 
 The firewall collector (`fw-collector`) reads your customers' firewalls: whether they're connected, high-availability (HA) faults, which firmware updates are available, and whether each is on Flex, term or trial licensing. It needs two things:

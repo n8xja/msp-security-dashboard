@@ -220,8 +220,9 @@ def test_command_line_option_runs_the_fusion_check(monkeypatch):
     seen = []
     monkeypatch.setattr(config, "check", lambda: [])
     monkeypatch.setattr(probe, "Sophos", lambda: "api")
-    monkeypatch.setattr(probe, "run_fusion", lambda api, rep, wanted: seen.append(api) or 0)
-    assert probe.main(["--fusion"]) == 0 and seen == ["api"]
+    monkeypatch.setattr(probe, "run_fusion", lambda api, rep, wanted: seen.append("first") or 0)
+    monkeypatch.setattr(probe, "run_compare", lambda api, rep, wanted: seen.append("second") or 0)
+    assert probe.main(["--fusion"]) == 0 and probe.main(["--fusion-compare"]) == 0 and seen == ["first", "second"]
     script = pathlib.Path(probe.__file__).parents[1].joinpath("probe-api.sh").read_text()
     assert "--fusion) MODE=(python -m app.probe --fusion); OUT=probe-fusion-output.txt" in script
     assert "probe-fusion-output.txt" in pathlib.Path(probe.__file__).parents[1].joinpath(".gitignore").read_text()
