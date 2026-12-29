@@ -21,6 +21,7 @@ from . import config
 
 ID_URL = "https://id.sophos.com/api/v2/oauth2/token"
 GLOBAL = "https://api.central.sophos.com"
+FUSION = "https://api.taegis.sophos.com/graphql"     # Sophos Fusion: one address for every region
 ATTEMPTS = 8
 TIMEOUT = (10, 60)          # seconds to connect, seconds to wait for an answer
 SAFE_WORD = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
@@ -71,6 +72,36 @@ def _error_code(r):
     if isinstance(d, dict):
         return safe_word(d.get("error") or d.get("code") or "")
     return ""
+
+
+# The only error words from Sophos Fusion ever shown; anything else could hold customer text
+FUSION_CODES = {w.replace("_", "").lower(): w for w in (
+    "UNAUTHENTICATED", "UNAUTHORIZED", "FORBIDDEN", "ACCESS_DENIED", "PERMISSION_DENIED", "NOT_FOUND", "BAD_REQUEST",
+    "BAD_USER_INPUT", "INVALID_ARGUMENT", "GRAPHQL_VALIDATION_FAILED", "GRAPHQL_PARSE_FAILED", "VALIDATION_ERROR",
+    "INTERNAL", "INTERNAL_SERVER_ERROR", "UNAVAILABLE", "TOO_MANY_REQUESTS", "RATE_LIMITED", "TIMEOUT",
+    "INVALID_TOKEN", "TENANT_NOT_FOUND", "INTROSPECTION_DISABLED")}
+GRAPHQL_NAME_ERROR = re.compile(r'^(?:Cannot query field|Unknown argument|Unknown type) "([A-Za-z_]\w{0,40})"')
+
+
+def _fusion_code(value):
+    """A known error word, 'other code' for anything else, '' for nothing."""
+    text = str(value or "")
+    return FUSION_CODES.get(re.sub(r"[_\s-]", "", text).lower(), "other code") if text else ""
+
+
+def _graphql_errors(errors, document):
+    """GraphQL errors as known words, plus names we sent ourselves that Sophos doesn't have. Never the message."""
+    out = []
+    for e in errors if isinstance(errors, list) else []:
+        e = e if isinstance(e, dict) else {}
+        ext = e.get("extensions") if isinstance(e.get("extensions"), dict) else {}
+        word = _fusion_code(ext.get("code")) or "no code"
+        m = GRAPHQL_NAME_ERROR.match(str(e.get("message") or ""))
+        if m and m.group(1) in re.findall(r"\w+", document):
+            word = f"Sophos doesn't know '{m.group(1)}'"
+        if word not in out:
+            out.append(word)
+    return ", ".join(out[:3]) or "no code"
 
 
 def check_host(api_host):
@@ -132,19 +163,22 @@ class Sophos:
         return d
 
     # ---- one HTTP call, with retries -------------------------------------------
-    def call(self, method, url, headers=None, params=None, json=None, ok=(200, 201)):
+    def call(self, method, url, headers=None, params=None, json=None, ok=(200, 201),
+             renew_token=True, **options):
         """Returns the JSON body (a dict). Raises SophosError (with .status) for anything else.
 
         GETs are retried on 429, 5xx and network errors. A POST (which starts a
         query) is retried only on 429, so a slow server can't make us start the
-        same query twice.
+        same query twice. renew_token=False: a 401 is an answer, not a reason
+        to sign in again (for an API that may not accept this key at all).
         """
         last = "no answer"
         for attempt in range(ATTEMPTS):
             final = attempt == ATTEMPTS - 1
             h = {"Authorization": f"Bearer {self.token()}", "Accept": "application/json", **(headers or {})}
             try:
-                r = self.session.request(method, url, headers=h, params=params, json=json, timeout=TIMEOUT)
+                r = self.session.request(method, url, headers=h, params=params, json=json, timeout=TIMEOUT,
+                                         **options)
             except requests.RequestException as e:
                 if final or method != "GET":
                     raise SophosError(f"Network error calling Sophos: {type(e).__name__}")
@@ -156,7 +190,7 @@ class Sophos:
                 last = f"HTTP {r.status_code}"
                 self.sleep(self._wait(r, attempt))
                 continue
-            if r.status_code == 401 and not final:
+            if r.status_code == 401 and renew_token and not final:
                 self._token = None
                 continue
             if r.status_code not in ok:
@@ -266,6 +300,30 @@ class Sophos:
     def alerts_page(self, tenant_id, api_host, params=None):
         """One page of a tenant's open alerts (common/v1/alerts, raw response)."""
         return self.call("GET", f"{check_host(api_host)}/common/v1/alerts", self._tenant(tenant_id), params)
+
+    # ---- Sophos Fusion (GraphQL, tenant level; only the probe uses it so far) --------
+    def fusion_query(self, tenant_id, document, variables=None, partner_header=False):
+        """Runs one read-only GraphQL query for a tenant and returns its 'data'.
+
+        Sophos reports GraphQL errors with HTTP 200, so those are raised here as SophosError too.
+        Only documents that are a single plain query are sent: never a mutation (a change).
+        """
+        if not document.startswith("query ") or re.search(r"\b(mutation|subscription)\b", document):
+            raise SophosError("Only read-only queries may be sent to Sophos Fusion")
+        headers = {**(self._partner() if partner_header else {}), **self._tenant(tenant_id)}
+        try:
+            d = self.call("POST", FUSION, headers, json={"query": document, "variables": variables or {}},
+                          renew_token=False, allow_redirects=False)
+        except SophosError as e:
+            m = re.match(r"HTTP \d+ (.+)", str(e))
+            if m and e.status:
+                raise SophosError(f"HTTP {e.status} {_fusion_code(m.group(1))}", e.status) from None
+            raise
+        if d.get("errors"):
+            raise SophosError(f"HTTP 200 with errors: {_graphql_errors(d['errors'], document)}", 200)
+        if not isinstance(d.get("data"), dict):
+            raise SophosError("Sophos Fusion answered without any data")
+        return d["data"]
 
     # ---- full reads used by the collector ----------------------------------------
     def cases(self, tenant_id, api_host, updated_after=None, page_size=50):

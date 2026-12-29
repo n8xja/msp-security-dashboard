@@ -255,6 +255,19 @@ The last line looks like `Result.... licences OK, firewalls OK, firmware check O
 
 **What `firmware check NOT allowed` means:** your read-only key isn't allowed to ask about firmware updates. A read-only partner key has been enough so far; if yours says this, send us the output.
 
+### The Sophos Fusion probe (before the move to the new API)
+
+Sophos is moving customers to a new system called **Sophos Fusion**. Sophos says that once a customer has moved, the older addresses this dashboard reads still answer but have nothing new. This check shows what your read-only key can see in Fusion, and how many customers already have data there. It changes nothing in Sophos or on the dashboard:
+
+```
+cd ~/msp-security-dashboard
+sudo bash probe-api.sh --fusion
+```
+
+It takes about 5 minutes, because it asks up to 60 customers slowly so the dashboard's own pulls aren't held up. It prints **only status codes, field names, counts and category values**. It never prints customer names, IDs, case titles or device names.
+
+The last line looks like `Result.... Fusion cases OK, Fusion detections OK, customers with Fusion data 4 of 60 asked`. The copy is saved in `probe-fusion-output.txt`. Paste everything into the chat, also if it says `NOT reachable`: that answer is just as useful.
+
 ### Turning on firewall monitoring
 
 The firewall collector (`fw-collector`) reads your customers' firewalls: whether they're connected, high-availability (HA) faults, which firmware updates are available, and whether each is on Flex, term or trial licensing. It needs two things:
