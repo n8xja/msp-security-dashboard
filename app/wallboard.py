@@ -99,7 +99,7 @@ def page(data, labels, address="", now=None):
     else:
         days = config.DETECTIONS_DAYS
         title = "Detections, last " + (f"{days} days" if days > 1 else "24 hours")
-        foot = "Severity from Sophos's 0–10 score: " + _bands()
+        foot = "Severity from Sophos's 0–10 score: " + _bands() + (" · new API scores 0–1" if data["both"] else "")
         quiet = "with no detections in " + (f"{days} days" if days > 1 else "24 hours")
     what = "Cases" if cases else "Detections"
 
@@ -136,8 +136,11 @@ def page(data, labels, address="", now=None):
         table = f"<table>{head}{body}</table>"
     else:
         table = f'<div class="none">Nothing {"open" if cases else "detected"} right now.</div>'
-    late = (f'<div class="late">⚠ Not up to date: {e(what.lower())} last pulled {e(data["last_pulled"])}. '
-            "Check Data status.</div>" if data["overdue"] else "")
+    behind = [f'{what.lower()}{" (old API)" if data["both"] else ""} last pulled {data["last_pulled"]}'] if data["overdue"] else []
+    if data["new_overdue"]:
+        behind.append(f'{what.lower()} (new API) last pulled {data["new_last_pulled"]}')
+    late = (f'<div class="late">⚠ Not up to date: {e(", ".join(behind))}. '
+            "Check Data status.</div>" if behind else "")
     addr = f'<br><span class="pill">{e(address)}</span>' if address else ""
     return (f'<div class="wall" style="--brand:{brand}">'
             f'<div class="hd"><div class="brand">{e(icon)} {e(config.BRAND_NAME)}</div><div class="ttl">{e(title)}</div>'

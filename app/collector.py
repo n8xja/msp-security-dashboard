@@ -341,13 +341,23 @@ def run_job(api, con, kind, requested_by=None):
     return True
 
 
+def _step_aside(con, kind, now=None):
+    """True if a new API pull should wait because an old API pull is due, for at most FUSION_WAIT_MINUTES."""
+    if kind not in db.FUSION_KINDS or not any(k in db.KINDS for k in due(con, now)):
+        return False
+    last = con.execute("SELECT started FROM pulls WHERE kind=? ORDER BY id DESC LIMIT 1", (kind,)).fetchone()
+    started = rules.parse_time(last["started"]) if last else None
+    return started is not None and \
+        (now or dt.datetime.now(UTC)) - started < dt.timedelta(minutes=config.FUSION_WAIT_MINUTES)
+
+
 def tick(api, con, now=None):
     """One pass of the loop: tenants, then cases, then detections, each if asked for or due."""
     settings.apply(con)          # settings saved on Admin -> Settings take effect without a restart
     requested = db.take_requests(con, db.KINDS + db.FUSION_KINDS)
     ran = []
     for kind in db.collector_kinds():
-        if kind in requested or kind in due(con, now):
+        if kind in requested or (kind in due(con, now) and not _step_aside(con, kind, now)):
             run_job(api, con, kind, requested.get(kind))
             ran.append(kind)
     if "tenants" in ran:

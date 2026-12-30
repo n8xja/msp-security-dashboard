@@ -22,7 +22,7 @@ def ts(t):
 def fcase(cid, sev=8, closed=None, title="Odd sign-in"):
     return {"id": cid, "shortId": "H-1", "title": title, "severity": sev, "createdAt": ts(NOW - dt.timedelta(days=2)),
             "updatedAt": ts(NOW), "closedAt": closed and ts(closed), "managedBy": "PROVIDER", "detectionsCount": 3,
-            "primaryStatus": {"name": "open"}, "primaryVerdict": None, "type": {"name": "incident"}}
+            "primaryStatus": {"name": "closed" if closed else "open"}, "primaryVerdict": None, "type": {"name": "incident"}}
 
 
 def fdet(did, sev=0.8, ago=1, title="Strange process"):
@@ -262,7 +262,7 @@ def test_odd_records_do_not_stop_the_pull(filled):
                      "source_entities": [None, {"subtype": 3}]}, {"id": "z", "metadata": None}], ""
     (done, skipped, _), (d2, s2, _) = pull(Odd(), filled)
     assert skipped == s2 == 0 and done and d2
-    assert filled.execute("SELECT COUNT(*) FROM fusion_detections WHERE severity IS NULL").fetchone()[0] == 2 * d2
+    assert filled.execute("SELECT COUNT(*) FROM fusion_detections WHERE severity IS NULL").fetchone()[0] == d2       # "z"; 7 is kept
 
 
 def test_a_record_that_cannot_be_stored_leaves_the_others(filled):
@@ -270,7 +270,7 @@ def test_a_record_that_cannot_be_stored_leaves_the_others(filled):
         def fusion_cases(self, tid):
             return [fcase("ok1"), fcase("bad", title="\ud800"), {**fcase("big"), "severity": 10 ** 30}, {}], ""
     (done, skipped, note), _ = pull(Broken(), filled)
-    assert done and not skipped and note == f"({2 * done} odd records left out)"
+    assert done and not skipped and note.startswith(f"({2 * done} odd records left out) ({done} without a severity")
     assert {r[0] for r in filled.execute("SELECT id FROM fusion_cases")} == {"ok1", "big"}
 
 
@@ -370,23 +370,21 @@ def test_client_never_waits_and_retries_for_fusion(answer):
 # ---------------------------------------------------------------------- pages --
 def test_fusion_customers_table(moved):
     row = views.fusion_tenants(moved, NOW).iloc[0].to_dict()
-    assert row["Customer"] == "Flex MDR Co" and row["Open Fusion cases"] == 1 and row["Closed Fusion cases"] == 1
-    assert row["Fusion detections, 24 h"] == 2 and row["High or critical, 24 h"] == 1
+    assert row["Customer"] == "Flex MDR Co" and row["Open cases (new API)"] == 1 and row["Closed cases (new API)"] == 1
+    assert row["Detections, 24 h (new API)"] == 2 and row["High or critical, 24 h (new API)"] == 1
     db.save_tenant_setting(moved, MOVED, True, "auto", "tester")
     assert views.fusion_tenants(moved, NOW).empty                      # hidden customers stay hidden
 
 
-def test_data_status_lists_fusion_customers_and_other_pages_do_not_change(app_env, monkeypatch):  # noqa: F811
-    before = views.cases(app_env).to_json(), views.detections(app_env).to_json(), str(views.wall(app_env, "cases"))
+def test_data_status_lists_customers_with_new_api_data(app_env, monkeypatch):  # noqa: F811
     pull(MovedApi(), app_env)
     db.finish_pull(app_env, db.start_pull(app_env, "fusion_cases"), False, 0, 0, "Stopped after 3 failures")
-    assert before == (views.cases(app_env).to_json(), views.detections(app_env).to_json(), str(views.wall(app_env, "cases")))
     monkeypatch.setattr(access, "client_ip", lambda headers: "10.9.9.9")
     make_user("pat", roles=("viewer", "data_operator"))
     page = as_user("pat", "page_status")
     assert not page.exception
-    assert any("Customers seen in Sophos Fusion (1)" in s.value for s in page.subheader)
-    assert any("Fusion cases pull failed" in w.value for w in page.warning)
+    assert any("Customers with data in the new API (1)" in s.value for s in page.subheader)
+    assert any("Cases (new API) pull failed" in w.value for w in page.warning)
     assert "secret-user" not in texts(page) + "".join(d.value.to_json() for d in page.dataframe)
     page.button(key="pull-fusion").click().run()
     assert not page.exception and set(db.pending_requests(app_env)) == set(db.FUSION_KINDS)

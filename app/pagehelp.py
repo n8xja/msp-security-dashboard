@@ -27,6 +27,27 @@ def _handled_default(w):
             "all": ""}[w['cases_default_handled']]
 
 
+def _both(what):
+    if not config.FUSION_ENABLED:
+        return ""
+    more = ("The new API doesn't say who a case is assigned to by name, or whether it was escalated, so those are blank."
+            if what == "cases" else
+            "For the new API, Rule is the detection's title and MITRE tactic lists technique numbers (like T1059). It has "
+            "no Type or Attack, and Device is blank when Sophos names no computer, for example for email.")
+    return f"""**Source:** Sophos is replacing its API, and both are read. "Old API" and "New API" say where a row came from.
+The same thing can appear twice, once from each, so counts can include it twice. {more}
+
+"""
+
+
+def _new_scores():
+    if not config.FUSION_ENABLED:
+        return ""
+    return ("The new API scores them 0 to 1 instead: "
+            + ", ".join(f"{name} from {start:g}" for name, start in config.FUSION_SEVERITY_FROM)
+            + ", the rest informational.\n")
+
+
 def cases(w=None):
     w = w or _defaults()
     return f"""
@@ -35,7 +56,7 @@ def cases(w=None):
 **What's included:** every open case, and cases closed in the last {config.CASES_CLOSED_DAYS} days
 (closed means status: {', '.join(config.CASE_CLOSED_STATUSES)}). Most severe first, then oldest first.
 "Handled by" shows whether Sophos's MDR team ("{w['handled_sophos']}") or your own team
-("{w['handled_self']}") works the case. {_handled_default(w)}
+("{w['handled_self']}") works the case; one that doesn't say is always shown. {_handled_default(w)}
 
 **What's left out, and why:**
 - Customers an administrator has hidden, and customers that aren't active in your partner account.
@@ -45,7 +66,7 @@ def cases(w=None):
 
 {managed_rule(w)}
 
-Sophos's case has no web link, so use the case ID to find it in Sophos Central.
+{_both("cases")}Sophos's case has no web link, so use the case ID to find it in Sophos Central.
 """
 
 
@@ -56,7 +77,7 @@ def detections(w=None):
 {config.DETECTIONS_EVERY_MINUTES} minutes, covering the last {config.DETECTIONS_DAYS} day(s).
 
 **Severity:** Sophos scores detections 0 to 10. They are named like this: {_bands()}.
-High and critical are ticked by default; tick the others to see them.
+{_new_scores()}High and critical are ticked by default; tick the others to see them.
 
 **What's left out, and why:**
 - Customers an administrator has hidden, or that aren't active.
@@ -64,7 +85,7 @@ High and critical are ticked by default; tick the others to see them.
 - Details such as user names, command lines and locations: they are kept privately on the
   server but not shown here.
 
-{managed_rule(w)}
+{_both("detections")}{managed_rule(w)}
 """
 
 
@@ -99,11 +120,10 @@ def _fusion_notes():
     if not config.FUSION_ENABLED:
         return ""
     return f"""
-- **Sophos Fusion** is Sophos's new system; it is moving customers there a few at a time. Customers already seen in
-  Fusion are read as often as the classic cases and detections. The rest are asked in turns, each about every
-  {config.FUSION_CHECK_MINUTES} minutes. A customer is listed once Fusion returns a case or detection for it, so one that
-  has moved but has been quiet isn't listed. Some customers have detections in both systems.
-- Fusion data is only collected for now. It is **not** on the Open cases, Detections or wallboard pages yet."""
+- **Old API and new API:** Sophos is replacing the API the dashboard reads, so it reads both. Customers with data in the
+  new API are read there as often as in the old one, or a little later: the old API goes first. The rest are asked in
+  turns, aiming for every {config.FUSION_CHECK_MINUTES} minutes each; on a busy day it can take a few hours. A customer is listed once the new API returns a case or
+  detection for it. That doesn't prove Sophos has upgraded it, and a quiet customer isn't listed."""
 
 
 def _firewall_notes():

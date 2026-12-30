@@ -24,15 +24,12 @@ import os
 import re
 from dataclasses import dataclass
 
-from . import config, db
+from . import config, db, rules
 
 CODE = re.compile(r"^[A-Z0-9][A-Z0-9._-]{0,63}$")
 STATUS = re.compile(r"^[a-z][a-zA-Z0-9_-]{0,40}$")
 MAX_ITEMS = 50
 MAX_TEXT = 600
-# Sophos statuses that mean someone still has to act: never allowed as "closed", or open cases would vanish
-OPEN_STATUSES = {"new", "investigating", "inprogress", "in_progress", "actionrequired", "onhold", "open",
-                 "escalated", "acknowledged"}
 # Settings that change who is collected and who counts as Managed: super admin only
 SUPER_ADMIN_GROUPS = {"Managed rule"}
 
@@ -42,7 +39,7 @@ class Spec:
     name: str
     group: str
     label: str
-    kind: str                 # int | codes | statuses | severities | bands
+    kind: str                 # int | codes | statuses | severities | bands | starts
     default: object
     low: int = 0
     high: int = 0
@@ -52,8 +49,8 @@ class Spec:
 SPECS = [
     Spec("CASES_EVERY_MINUTES", "Schedule", "Pull cases every (minutes)", "int", 5, 1, 1440),
     Spec("DETECTIONS_EVERY_MINUTES", "Schedule", "Pull detections every (minutes)", "int", 15, 1, 1440),
-    Spec("FUSION_CHECK_MINUTES", "Schedule", "Look for customers new to Sophos Fusion every (minutes)", "int", 60, 15, 1440,
-         help="Customers already seen in Sophos Fusion are read as often as cases and detections. The rest are asked "
+    Spec("FUSION_CHECK_MINUTES", "Schedule", "Look for more customers in the new Sophos API every (minutes)", "int", 60, 15, 1440,
+         help="Customers with data there are read as often as cases and detections. The rest are asked "
               "in turns, each about this often."),
     Spec("TENANTS_EVERY_HOURS", "Schedule", "Pull the customer list every (hours)", "int", 24, 1, 168),
     Spec("FIREWALLS_EVERY_MINUTES", "Schedule", "Pull the firewall list every (minutes)", "int", 15, 5, 1440),
@@ -70,6 +67,9 @@ SPECS = [
     Spec("DETECTION_SEVERITY_BANDS", "What the pages show", "Detection score bands", "bands",
          "informational=0-0,low=1-3,medium=4-6,high=7-8,critical=9-10",
          help="Sophos scores detections 0 to 10. Each band names the scores it covers, for example high=7-8."),
+    Spec("FUSION_SEVERITY_FROM", "What the pages show", "Detection score starts, new API", "starts",
+         "critical=0.8,high=0.6,medium=0.4,low=0.2",
+         help="The new API scores detections 0 to 1. Each word starts at its score; anything lower is informational."),
     Spec("WALL_REFRESH_SECONDS", "Wallboards", "Wallboards refresh every (seconds)", "int", 30, 10, 600),
     Spec("WALL_ROWS", "Wallboards", "Customers listed on a wallboard", "int", 14, 3, 50),
     Spec("MANAGED_PRODUCT_CODES", "Managed rule", "Product codes that make a Flex customer Managed", "codes",
@@ -102,6 +102,8 @@ def text(spec, value):
         return str(value)
     if spec.kind == "bands":
         return ",".join(f"{name}={lo}-{hi}" for lo, hi, name in value) if isinstance(value, list) else str(value)
+    if spec.kind == "starts":
+        return ",".join(f"{name}={start:g}" for name, start in value) if isinstance(value, list) else str(value)
     return ", ".join(value)
 
 
@@ -128,6 +130,14 @@ def parse(spec, raw):
                 or len(scores) != len(set(scores)) or len({n for _, _, n in bands}) != len(bands)):
             return None, f"{spec.label}: each score 0 to 10 at most once, each name once, low number first."
         return bands, None
+    if spec.kind == "starts":
+        found = re.findall(r"(\w+)\s*=\s*([01](?:\.\d{1,4})?)", raw)
+        starts = [(name.lower(), float(score)) for name, score in found]
+        if (re.sub(r"\s", "", raw).lower() != ",".join(f"{n}={s}" for n, s in found).lower()
+                or [n for n, _ in starts] != config.SEVERITIES[:4]
+                or not all(1 >= a > b > 0 for (_, a), (_, b) in zip(starts, starts[1:]))):
+            return None, f"{spec.label}: should look like {spec.default}, each score lower than the one before."
+        return starts, None
     items = [p.strip() for p in raw.replace("\n", ",").split(",") if p.strip()]
     if len(items) > MAX_ITEMS:
         return None, f"{spec.label}: at most {MAX_ITEMS} entries."
@@ -143,7 +153,7 @@ def parse(spec, raw):
         items = list(dict.fromkeys(i.lower() for i in items))
         if not items or any(not STATUS.match(i) for i in items):
             return None, f"{spec.label}: list one or more status words, such as resolved, closed."
-        still_open = [i for i in items if i.replace("-", "").replace("_", "") in OPEN_STATUSES]
+        still_open = [i for i in items if rules.plain_status(i) in rules.OPEN_STATUSES]
         if still_open:
             return None, f"{spec.label}: '{still_open[0]}' means the case is still open."
         return items, None
