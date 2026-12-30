@@ -43,6 +43,7 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 
 | Setting | Default | What it does |
 |---|---|---|
+| `FUSION_ENABLED` | `true` | `false` stops the dashboard reading Sophos Fusion, Sophos's new system. The classic cases and detections carry on either way. Run `bash start.sh` after changing it. |
 | `FIREWALLS_ENABLED` | `false` | `true` turns on the firewall collector. Needs `TENANT_SOURCE=console`. Asked by setup.sh (question 9). |
 | `FW_CLIENT_ID`, `FW_CLIENT_SECRET` | (empty) | The firewall collector's own **read-only** Sophos key. Only the `fw-collector` container receives it; screens show it only as set or missing. Asked by setup.sh. |
 | `FW_CREDENTIAL_CREATED` | (empty) | The date the firewall key was made (YYYY-MM-DD); the Setup page warns `CREDENTIAL_WARN_DAYS` before it expires. |
@@ -65,6 +66,7 @@ Everything else on this page (secrets, the server name and ports, who may view w
 |---|---|---|
 | `CASES_EVERY_MINUTES` | `5` | How often cases are pulled. Only cases changed since the last pull are fetched. |
 | `DETECTIONS_EVERY_MINUTES` | `15` | How often detections are pulled. |
+| `FUSION_CHECK_MINUTES` | `60` | How often to look for customers new to Sophos Fusion (15 to 1440). Customers already seen there are read as often as cases and detections. |
 | `TENANTS_EVERY_HOURS` | `24` | How often the customer list and product codes are pulled (and, with firewall monitoring on, the firewall licence list). |
 | `FIREWALLS_EVERY_MINUTES` | `15` | With firewall monitoring on: how often each customer's firewalls and their connection state are read (5 to 1440). |
 | `FW_TERM_WARN_DAYS` | `30` | Firewalls page: a term ending within this many days (or already ended) is amber and counted in the tile. |

@@ -257,13 +257,13 @@ def test_data_status_shows_firewall_pulls_and_buttons(app_env, monkeypatch):
     make_user("pat", roles=("viewer", "data_operator"))
     at = as_user("pat", "page_status")
     assert "Firewall licences" in set(at.dataframe[0].value["Data"])
-    assert [b.label for b in at.button][4:] == ["Pull firewall licences", "Pull firewalls", "Check firmware now",
+    assert [b.label for b in at.button][5:] == ["Pull firewall licences", "Pull firewalls", "Check firmware now",
                                                 "Pull all firewall data"]
     at.button(key="pull-firewalls").click().run()
     assert not at.exception and "firewalls" in db.pending_requests(app_env)
     assert any("Firewalls" in e.value for e in at.markdown) or any("Firewalls" in x.label for x in at.expander)
     monkeypatch.setattr(config, "FIREWALLS_ENABLED", False)
-    assert len(as_user("pat", "page_status").button) == 4
+    assert len(as_user("pat", "page_status").button) == 5
 
 
 def test_bad_or_partial_answers_never_wipe_stored_firewalls(fwdb):

@@ -186,6 +186,7 @@ def wall(con, kind, now=None, rows=None):
 
 
 KIND_NAMES = {"tenants": "Tenants", "cases": "Cases", "detections": "Detections",
+              "fusion_cases": "Fusion cases", "fusion_detections": "Fusion detections",
               "fw_licences": "Firewall licences", "firewalls": "Firewalls", "firmware": "Firmware updates"}
 
 
@@ -198,7 +199,8 @@ def pull_status(con, now=None):
              "fw_licences": dt.timedelta(hours=config.TENANTS_EVERY_HOURS),
              "firewalls": dt.timedelta(minutes=config.FIREWALLS_EVERY_MINUTES),
              "firmware": dt.timedelta(hours=config.FIRMWARE_EVERY_HOURS)}
-    kinds = db.ALL_KINDS if config.FIREWALLS_ENABLED else db.KINDS
+    every.update(fusion_cases=every["cases"], fusion_detections=every["detections"])
+    kinds = db.collector_kinds() + (db.FW_KINDS if config.FIREWALLS_ENABLED else ())
     out = {}
     pulls = db.last_pulls(con, kinds)
     pending = db.pending_requests(con)
@@ -241,13 +243,41 @@ def skipped_tenants(con):
                          "LEFT JOIN tenant_settings s ON s.tenant_id = t.id "
                          "WHERE p.last_status != 'ok' AND t.status='active' AND COALESCE(s.hidden,0)=0"):
         r = dict(r)
-        if r["kind"] in ("cases", "detections") and r["tenant_id"] in left_out:
+        if r["kind"] in ("cases", "detections", *db.FUSION_KINDS) and r["tenant_id"] in left_out:
             continue                   # not asked any more: no XDR or MDR
         if r["kind"] in db.FW_KINDS and not config.FIREWALLS_ENABLED:
             continue
-        rows.append({"Customer": rules.tenant_name(r), "What": r["kind"], "Why": r["last_status"],
+        if r["kind"] in db.FUSION_KINDS and not config.FUSION_ENABLED:
+            continue
+        what = KIND_NAMES[r["kind"]] if r["kind"] in db.FUSION_KINDS else r["kind"]
+        rows.append({"Customer": rules.tenant_name(r), "What": what, "Why": r["last_status"],
                      "Last tried": local(r["last_try"]), "Last success": local(r["last_ok"]) or "never"})
     return pd.DataFrame(rows, columns=["Customer", "What", "Why", "Last tried", "Last success"])
+
+
+def fusion_tenants(con, now=None):
+    """Shown, active customers that Sophos Fusion has returned something for, with classic beside it."""
+    now = now or dt.datetime.now(UTC)
+    since = (now - dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S")
+    serious = min(start for name, start in config.FUSION_SEVERITY_FROM if name in ("critical", "high"))
+    rows = []
+    for r in con.execute(
+            "SELECT t.name, t.show_as, f.first_seen, "
+            "(SELECT COUNT(*) FROM fusion_cases c WHERE c.tenant_id = t.id AND c.closed_at IS NULL) open_cases, "
+            "(SELECT COUNT(*) FROM fusion_cases c WHERE c.tenant_id = t.id AND c.closed_at IS NOT NULL) closed_cases, "
+            "(SELECT COUNT(*) FROM fusion_detections d WHERE d.tenant_id = t.id AND d.time >= ?) fusion, "
+            "(SELECT COUNT(*) FROM fusion_detections d WHERE d.tenant_id = t.id AND d.time >= ? AND d.severity >= ?) serious, "
+            "(SELECT COUNT(*) FROM detections d WHERE d.tenant_id = t.id AND d.time >= ?) classic "
+            "FROM fusion_tenants f JOIN tenants t ON t.id = f.tenant_id LEFT JOIN tenant_settings s ON s.tenant_id = t.id "
+            "WHERE t.status = 'active' AND COALESCE(s.hidden, 0) = 0", (since, since, serious, since)):
+        r = dict(r)
+        rows.append({"Customer": rules.tenant_name(r), "First seen in Fusion": local(r["first_seen"]),
+                     "Open Fusion cases": r["open_cases"], "Closed Fusion cases": r["closed_cases"],
+                     "Fusion detections, 24 h": r["fusion"], "High or critical, 24 h": r["serious"],
+                     "Classic detections, 24 h": r["classic"]})
+    df = pd.DataFrame(rows, columns=["Customer", "First seen in Fusion", "Open Fusion cases", "Closed Fusion cases",
+                                     "Fusion detections, 24 h", "High or critical, 24 h", "Classic detections, 24 h"])
+    return df.sort_values("Customer", key=lambda c: c.str.lower()).reset_index(drop=True)
 
 
 def credential_age(created_text, today=None):

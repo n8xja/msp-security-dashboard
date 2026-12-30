@@ -4,9 +4,11 @@ Shows how the rules read the data: billing type, product codes, the Managed
 rule and any override, pull status, and the cases and detections stored.
 Never prints the Sophos secret. Contact details are left out.
 """
+import json
 import sys
+from collections import Counter
 
-from . import config, db, rules, views
+from . import config, db, fusion, rules, views
 
 
 def print(*parts):    # noqa: A001  text from Sophos may hold terminal control characters: drop them
@@ -43,9 +45,9 @@ def main():
               f"{'' if t['billing_type'] == 'usage' else ' (not Flex billed)'}")
         print(f"Admin override:  {s['managed_override']}    Shown: {'no (hidden)' if s['hidden'] else 'yes'}")
         print(f"Result:          {rules.managed_label(managed)}")
-        for kind in ("cases", "detections"):
+        for kind in ("cases", "detections", *db.FUSION_KINDS):
             p = db.tenant_pull(con, t["id"], kind)
-            print(f"Last {kind:<11} ok: {views.local(p.get('last_ok')) or 'never'}   "
+            print(f"Last {kind:<17} ok: {views.local(p.get('last_ok')) or 'never'}   "
                   f"last try: {views.local(p.get('last_try')) or 'never'} ({p.get('last_status') or '-'})")
         print("\nCases stored (newest first):")
         for c in con.execute("SELECT * FROM cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20", (t["id"],)):
@@ -56,6 +58,19 @@ def main():
         for d in con.execute("SELECT * FROM detections WHERE tenant_id=? ORDER BY time DESC LIMIT 20", (t["id"],)):
             print(f"  {views.local(d['time'])}  score {d['severity']} = {rules.detection_severity(d['severity']):<13} "
                   f"{d['rule']}  on {d['device']}")
+        print("\nSophos Fusion cases stored (newest 20):")
+        for c in con.execute("SELECT * FROM fusion_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20", (t["id"],)):
+            print(f"  {views.local(c['created_at'])}  severity {c['severity']}  {c['status']:<15} {c['short_id']}  "
+                  f"{'closed' if c['closed_at'] else 'open'}  handled by {c['managed_by'] or '-'}")
+            print(f"      {c['name']}")
+        print("\nSophos Fusion detections stored (newest 20):")
+        rows = [dict(r) for r in con.execute("SELECT * FROM fusion_detections WHERE tenant_id=? ORDER BY time DESC", (t["id"],))]
+        for d in rows[:20]:
+            print(f"  {views.local(d['time'])}  score {d['severity']} = {fusion.severity(d['severity']):<13} "
+                  f"{d['title']}  on {d['device'] or '-'}")
+        kinds = Counter(k or "(none)" for d in rows for k, _ in fusion.entities(json.loads(d["raw"])))
+        if rows:
+            print("Kinds of things these detections name: " + (", ".join(f"{k} {n}" for k, n in kinds.most_common(10)) or "none"))
     return 0
 
 

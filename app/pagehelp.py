@@ -91,8 +91,19 @@ def status():
   Detections: every {config.DETECTIONS_EVERY_MINUTES} minutes.
 - A customer is "skipped" when Sophos refuses access (for example partner access switched off, or no XDR).
   The reason is shown; it is tried again at the next pull.{_console_notes()}
-- Data older than {config.RETENTION_DAYS} days is removed automatically (open cases are always kept).{_firewall_notes()}
+- Data older than {config.RETENTION_DAYS} days is removed automatically (open cases are always kept).{_fusion_notes()}{_firewall_notes()}
 """
+
+
+def _fusion_notes():
+    if not config.FUSION_ENABLED:
+        return ""
+    return f"""
+- **Sophos Fusion** is Sophos's new system; it is moving customers there a few at a time. Customers already seen in
+  Fusion are read as often as the classic cases and detections. The rest are asked in turns, each about every
+  {config.FUSION_CHECK_MINUTES} minutes. A customer is listed once Fusion returns a case or detection for it, so one that
+  has moved but has been quiet isn't listed. Some customers have detections in both systems.
+- Fusion data is only collected for now. It is **not** on the Open cases, Detections or wallboard pages yet."""
 
 
 def _firewall_notes():

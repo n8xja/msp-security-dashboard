@@ -45,6 +45,27 @@ CREATE TABLE IF NOT EXISTS detections (
     PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX IF NOT EXISTS detections_time ON detections (time);
+CREATE TABLE IF NOT EXISTS fusion_tenants (
+    tenant_id TEXT PRIMARY KEY,    -- customers Sophos Fusion has returned something for
+    first_seen TEXT, last_data TEXT,
+    detections_full TEXT           -- when the whole detections window was last asked for
+);
+CREATE TABLE IF NOT EXISTS fusion_cases (
+    tenant_id TEXT, id TEXT, short_id TEXT,
+    name TEXT, severity INTEGER,   -- 2 informational, 4 low, 6 medium, 8 high, 10 critical
+    status TEXT, managed_by TEXT, type TEXT, verdict TEXT, detection_count INTEGER,
+    created_at TEXT, updated_at TEXT, closed_at TEXT,
+    raw TEXT, fetched_at TEXT,
+    PRIMARY KEY (tenant_id, id)
+);
+CREATE TABLE IF NOT EXISTS fusion_detections (
+    tenant_id TEXT, id TEXT,
+    time TEXT, severity REAL,      -- 0 to 1
+    title TEXT, status TEXT, device TEXT, techniques TEXT, sensors TEXT,
+    raw TEXT, fetched_at TEXT,
+    PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS fusion_detections_time ON fusion_detections (time);
 CREATE TABLE IF NOT EXISTS pulls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT, started TEXT, finished TEXT, ok INTEGER,
@@ -112,7 +133,13 @@ CREATE TABLE IF NOT EXISTS pull_requests (
 
 KINDS = ("tenants", "cases", "detections")                  # the collector
 FW_KINDS = ("fw_licences", "firewalls", "firmware")         # the firewall collector (fw-collector)
-ALL_KINDS = KINDS + FW_KINDS
+FUSION_KINDS = ("fusion_cases", "fusion_detections")       # the collector too, unless FUSION_ENABLED=false
+ALL_KINDS = KINDS + FUSION_KINDS + FW_KINDS
+
+
+def collector_kinds():
+    """What the collector pulls, in order: classic first. A Fusion pull gives way when a classic one is due."""
+    return KINDS + (FUSION_KINDS if config.FUSION_ENABLED else ())
 
 
 def now():
@@ -147,7 +174,7 @@ def _migrate(con):
 
 # ------------------------------------------------------------ pull requests --
 def request_pull(con, kind, who):
-    kinds = {"all": KINDS, "fw_all": FW_KINDS}.get(kind, (kind,))
+    kinds = {"all": collector_kinds(), "fusion": FUSION_KINDS, "fw_all": FW_KINDS}.get(kind, (kind,))
     for k in kinds:
         if k not in ALL_KINDS:
             raise ValueError(k)
