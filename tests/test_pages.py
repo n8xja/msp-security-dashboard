@@ -110,7 +110,7 @@ d.{page}()
         assert any("About this page" in e.label for e in at.expander)
     if page == "page_status":
         assert [b.label for b in at.button] == ["Pull tenants", "Pull cases", "Pull detections", "Pull everything",
-                                                "Pull Fusion now"]
+                                                "Pull new API now"]
         at.button[1].click().run()
         from app import db
         assert "cases" in db.pending_requests(app_env)

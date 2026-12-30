@@ -13,9 +13,9 @@ from . import config, db
 
 # Every column a page can show, in the default order (the keys never change; labels do)
 COLUMNS = {
-    "cases": ["Customer", "Customer group", "Group", "Severity", "Case", "Status", "Handled by", "Assignee",
+    "cases": ["Customer", "Customer group", "Group", "Source", "Severity", "Case", "Status", "Handled by", "Assignee",
               "Escalated", "Detections", "Opened", "Updated", "Age", "Case ID"],
-    "detections": ["Customer", "Customer group", "Group", "Time", "Severity", "Score", "Rule", "Type", "Attack",
+    "detections": ["Customer", "Customer group", "Group", "Source", "Time", "Severity", "Score", "Rule", "Type", "Attack",
                    "Device", "Device type", "MITRE tactic"],
 }
 WORD_KEYS = ("managed", "monitor", "handled_sophos", "handled_self")
@@ -57,14 +57,22 @@ def words(con):
 def columns(con, page):
     """[{key, label, show}] in display order. Columns added in later versions appear at the end, shown."""
     saved = _stored(con, f"columns:{page}")
+    known = [k for k in COLUMNS[page] if k != "Source" or config.FUSION_ENABLED]
     out, seen = [], set()
     if isinstance(saved, list):
         for c in saved:
-            if isinstance(c, dict) and c.get("key") in COLUMNS[page] and c["key"] not in seen:
+            if isinstance(c, dict) and c.get("key") in known and c["key"] not in seen:
                 seen.add(c["key"])
                 out.append({"key": c["key"], "label": clean_label(c.get("label")) or c["key"],
                             "show": c.get("show") is not False})
-    out += [{"key": k, "label": k, "show": True} for k in COLUMNS[page] if k not in seen]
+    used = {c["label"].lower() for c in out}
+    for k in known:
+        if k not in seen:
+            label = k                  # an administrator may already have given another column this name
+            while label.lower() in used:
+                label += " (new)"
+            used.add(label.lower())
+            out.append({"key": k, "label": label, "show": True})
     return out
 
 

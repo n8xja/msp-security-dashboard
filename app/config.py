@@ -88,8 +88,9 @@ FUSION_ENABLED = _fusion not in ("false", "no", "0", "off")
 if _fusion not in ("true", "yes", "1", "on", "false", "no", "0", "off", ""):
     PROBLEMS.append(f"FUSION_ENABLED={_fusion} should be true or false; using true.")
 FUSION_CHECK_MINUTES = _int("FUSION_CHECK_MINUTES", 60, 15, 1440)
-# Sophos's published bands for Fusion's 0-1 severity: each word starts at this score
-FUSION_SEVERITY_FROM = [("critical", 0.8), ("high", 0.6), ("medium", 0.4), ("low", 0.2), ("informational", 0.0)]
+# Sophos's published bands for Fusion's 0-1 severity: each word starts at this score; lower is informational
+FUSION_SEVERITY_FROM = [("critical", 0.8), ("high", 0.6), ("medium", 0.4), ("low", 0.2)]
+FUSION_WAIT_MINUTES = 30             # longest a new API pull steps aside for the old API's; also its extra time before it counts as late
 PAUSE_BETWEEN_TENANTS = 0.3          # seconds; being polite to the Sophos API
 
 # ------------------------------------------------------------- what's shown --

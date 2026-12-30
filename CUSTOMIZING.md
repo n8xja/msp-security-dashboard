@@ -43,7 +43,7 @@ After an update, run `bash setup.sh`: it adds any new settings to your `.env` wi
 
 | Setting | Default | What it does |
 |---|---|---|
-| `FUSION_ENABLED` | `true` | `false` stops the dashboard reading Sophos Fusion, Sophos's new system. The classic cases and detections carry on either way. Run `bash start.sh` after changing it. |
+| `FUSION_ENABLED` | `true` | `false` stops the dashboard reading and showing Sophos's new API (Sophos Fusion). The old API's cases and detections carry on either way. Run `bash start.sh` after changing it. |
 | `FIREWALLS_ENABLED` | `false` | `true` turns on the firewall collector. Needs `TENANT_SOURCE=console`. Asked by setup.sh (question 9). |
 | `FW_CLIENT_ID`, `FW_CLIENT_SECRET` | (empty) | The firewall collector's own **read-only** Sophos key. Only the `fw-collector` container receives it; screens show it only as set or missing. Asked by setup.sh. |
 | `FW_CREDENTIAL_CREATED` | (empty) | The date the firewall key was made (YYYY-MM-DD); the Setup page warns `CREDENTIAL_WARN_DAYS` before it expires. |
@@ -66,7 +66,7 @@ Everything else on this page (secrets, the server name and ports, who may view w
 |---|---|---|
 | `CASES_EVERY_MINUTES` | `5` | How often cases are pulled. Only cases changed since the last pull are fetched. |
 | `DETECTIONS_EVERY_MINUTES` | `15` | How often detections are pulled. |
-| `FUSION_CHECK_MINUTES` | `60` | How often to look for customers new to Sophos Fusion (15 to 1440). Customers already seen there are read as often as cases and detections. |
+| `FUSION_CHECK_MINUTES` | `60` | How often to look for more customers with data in Sophos's new API (15 to 1440). Customers with data there are read about as often as cases and detections. |
 | `TENANTS_EVERY_HOURS` | `24` | How often the customer list and product codes are pulled (and, with firewall monitoring on, the firewall licence list). |
 | `FIREWALLS_EVERY_MINUTES` | `15` | With firewall monitoring on: how often each customer's firewalls and their connection state are read (5 to 1440). |
 | `FW_TERM_WARN_DAYS` | `30` | Firewalls page: a term ending within this many days (or already ended) is amber and counted in the tile. |
@@ -86,6 +86,7 @@ Everything else on this page (secrets, the server name and ports, who may view w
 | `DETECTIONS_DAYS` | `1` | How many days of detections are pulled and shown. |
 | `DETECTIONS_DEFAULT_SEVERITIES` | `critical,high` | Severities ticked when the Detections page opens. Any of critical, high, medium, low, informational. |
 | `DETECTION_SEVERITY_BANDS` | `informational=0-0,low=1-3,medium=4-6,high=7-8,critical=9-10` | How Sophos's 0-10 detection score is named. Check against Sophos Central and adjust if needed. |
+| `FUSION_SEVERITY_FROM` | `critical=0.8,high=0.6,medium=0.4,low=0.2` | How the new API's 0-1 detection score is named: each word starts at its score, anything lower is informational. These are Sophos's published values. |
 | `RETENTION_DAYS` | `90` | Cases and detections older than this are deleted. Open cases are always kept. |
 
 ## Managed or monitor only

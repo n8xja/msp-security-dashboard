@@ -31,10 +31,17 @@ def auto_managed(tenant):
 
 
 def handled_label(managed_by, words=None):
-    """Sophos's case field managedBy ('sophos' or 'self') as the words an administrator chose."""
+    """Sophos's case field managedBy (old API: 'sophos' or 'self') as the words an administrator chose."""
     w = words or {"handled_sophos": config.LABEL_HANDLED_SOPHOS, "handled_self": config.LABEL_HANDLED_SELF}
     v = str(managed_by or "").lower()
-    return {"sophos": w["handled_sophos"], "self": w["handled_self"]}.get(v, v or "-")
+    return {"sophos": w["handled_sophos"], "self": w["handled_self"],
+            "provider": w["handled_sophos"], "customer": w["handled_self"]}.get(v, v or "-")    # the new API's words
+
+
+def handler(managed_by):
+    """'handled_sophos', 'handled_self', or '' when Sophos doesn't say or names someone else."""
+    return {"sophos": "handled_sophos", "provider": "handled_sophos", "self": "handled_self",
+            "customer": "handled_self"}.get(str(managed_by or "").lower(), "")
 
 
 def has_xdr_or_mdr(products):
@@ -79,11 +86,50 @@ def case_severity(value):
     return v if v in config.SEVERITIES else "informational"
 
 
+def new_api_refused(status):
+    """True if this answer means the new API refuses this one customer, not that something is wrong with the API."""
+    return bool(re.search(r"^HTTP 40[34]\b|\b(FORBIDDEN|ACCESS_DENIED|PERMISSION_DENIED|TENANT_NOT_FOUND)\b", str(status or "")))
+
+
+def new_detection_severity(score):
+    """The new API's detection score (0 to 1) as a word, using FUSION_SEVERITY_FROM."""
+    for name, start in config.FUSION_SEVERITY_FROM:
+        if score is not None and score >= start:
+            return name
+    return "informational"
+
+
+def new_case_severity(number):
+    """The new API's case severity (2, 4, 6, 8, 10) as a word."""
+    for start, name in ((10, "critical"), (8, "high"), (6, "medium"), (4, "low")):
+        if isinstance(number, int) and number >= start:
+            return name
+    return "informational"
+
+
 SEVERITY_RANK = {s: i for i, s in enumerate(config.SEVERITIES)}   # critical = 0 (most urgent)
 
 
 def case_is_open(status):
     return str(status or "").lower() not in config.CASE_CLOSED_STATUSES
+
+
+# Statuses that mean someone still has to act: never treated as closed, or open cases would vanish
+OPEN_STATUSES = {"new", "open", "reopened", "investigating", "inprogress", "actionrequired", "onhold", "escalated",
+                 "acknowledged"}
+
+
+def plain_status(status):
+    return re.sub(r"[\s_-]", "", str(status or "")).lower()
+
+
+def new_case_is_open(case):
+    """A case from the new API. Its status decides; the closing time only if the status is neither open nor closed
+    (a reopened case may still carry its old closing time)."""
+    status = plain_status(case.get("status"))
+    if status in OPEN_STATUSES:
+        return True
+    return case_is_open(case.get("status")) and status != "closed" and not case.get("closed_at")
 
 
 def parse_time(text):
@@ -102,6 +148,15 @@ def case_visible(case, now=None):
         return True
     now = now or dt.datetime.now(dt.timezone.utc)
     closed = parse_time(case.get("resolved_at")) or parse_time(case.get("updated_at"))
+    return bool(closed and (now - closed) <= dt.timedelta(days=config.CASES_CLOSED_DAYS))
+
+
+def new_case_visible(case, now=None):
+    """The same window as case_visible, for a case from the new API."""
+    if new_case_is_open(case):
+        return True
+    now = now or dt.datetime.now(dt.timezone.utc)
+    closed = parse_time(case.get("closed_at")) or parse_time(case.get("updated_at"))
     return bool(closed and (now - closed) <= dt.timedelta(days=config.CASES_CLOSED_DAYS))
 
 

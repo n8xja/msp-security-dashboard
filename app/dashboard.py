@@ -55,8 +55,8 @@ def page_help(text):
 def last_pulled(kinds):
     """'Cases last pulled 3:20 PM' under each title; amber warning when a pull is overdue."""
     status = views.pull_status(con())
-    parts = [f"{views.KIND_NAMES[k]} last pulled {status[k]['last_ok_short']}" for k in kinds if k in status]
-    late = [views.KIND_NAMES[k].lower() for k in kinds if k in status and status[k]["overdue"]]
+    parts = [f"{views.kind_name(k)} last pulled {status[k]['last_ok_short']}" for k in kinds if k in status]
+    late = [views.kind_name(k) for k in kinds if k in status and status[k]["overdue"]]
     if late:
         st.warning(" · ".join(parts) + f". Pull overdue for: {', '.join(late)}. See Data status.", icon="⏱️")
     else:
@@ -99,7 +99,9 @@ def table(df, name, hide=(), page=None):
         cols = display.columns(con(), page)
         sev = next((c["label"] for c in cols if c["key"] == "Severity" and c["show"]), None)
         shown = display.apply(shown, cols)
-    styled = shown.style.apply(sev_style, subset=[sev]) if sev in shown.columns else shown
+    styled = shown.style.format(views.number, subset=[c for c in shown.columns if shown[c].dtype.kind == "f"])
+    if sev in shown.columns:
+        styled = styled.apply(sev_style, subset=[sev])
     st.dataframe(styled, width="stretch", hide_index=True)
     st.download_button("Download CSV", views.safe_csv(shown), file_name=f"{name}.csv", mime="text/csv",
                        key=f"dl-{name}")
@@ -108,6 +110,18 @@ def table(df, name, hide=(), page=None):
 def _label(page, key):
     """A column's name as an administrator set it (used for the matching filter too)."""
     return next((c["label"] for c in display.columns(con(), page) if c["key"] == key), key)
+
+
+def source_filter(place, page, key):
+    """Which Sophos API the rows came from. Only when the new API is read as well."""
+    if not config.FUSION_ENABLED:
+        return []
+    return place.multiselect(_label(page, "Source"), [views.OLD_API, views.NEW_API], key=key,
+                             help="Both of Sophos's APIs are read. The same thing can appear once from each.")
+
+
+def hidden_columns():
+    return (() if has_groups() else ("Customer group",)) + (() if config.FUSION_ENABLED else ("Source",))
 
 
 def has_groups():
@@ -141,24 +155,27 @@ def page_cases():
     sevs = c3.multiselect(_label("cases", "Severity"), config.SEVERITIES, key="case_sev")
     show_closed = c4.checkbox(f"Show closed in the last {config.CASES_CLOSED_DAYS} days", key="case_closed")
     handled_default = {"sophos": ["handled_sophos"], "self": ["handled_self"], "all": []}[w["cases_default_handled"]]
-    handled = st.multiselect(_label("cases", "Handled by"), ["handled_sophos", "handled_self"], format_func=w.get,
+    h1, h2 = st.columns([3, 1]) if config.FUSION_ENABLED else (st, None)
+    sources = source_filter(h2, "cases", "case_source")
+    handled = h1.multiselect(_label("cases", "Handled by"), ["handled_sophos", "handled_self"], format_func=w.get,
                              default=handled_default, key="case_handled",
-                             help="Who works the case. Clear it to see every case.")
+                             help="Who works the case. Clear it to see every case. Cases that don't say are always shown.")
 
     @st.fragment(run_every=refresh_every())
     def body():
         still_allowed()
-        last_pulled(["cases"])
+        last_pulled(["cases", "fusion_cases"])
         df = views.cases(con())
         now_w = display.words(con())
-        if handled:
-            df = df[df["Handled by"].isin([now_w[c] for c in handled])]
+        df = views.handled_by(df, handled)
         open_df = df[df["Open"]]
         m = st.columns(4)
         m[0].metric("Open cases", len(open_df))
         m[1].metric("Critical", int((open_df["Severity"] == "critical").sum()))
         m[2].metric("High", int((open_df["Severity"] == "high").sum()))
         m[3].metric(f"Closed, last {config.CASES_CLOSED_DAYS} days", int((~df["Open"]).sum()))
+        if sources:
+            df = df[df["Source"].isin(sources)]
         if not show_closed:
             df = df[df["Open"]]
         if cgroups:
@@ -173,7 +190,7 @@ def page_cases():
             st.info("No cases match. That's good news, unless a pull is overdue (see the line above) "
                     "or filters are hiding them.")
         else:
-            table(df, "cases", hide=("Open",) + (() if has_groups() else ("Customer group",)), page="cases")
+            table(df, "cases", hide=("Open",) + hidden_columns(), page="cases")
         off = views.left_off(con())
         with st.expander("What was left off"):
             st.write(f"- {off['hidden']} customer(s) hidden by an administrator\n"
@@ -189,7 +206,8 @@ def page_detections():
     page_help(pagehelp.detections(display.words(con())))
     df_all = views.detections(con())
     cgroups = customer_group_filter(df_all, "det_cgroup", "detections")
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, *c4 = st.columns(4 if config.FUSION_ENABLED else 3)
+    sources = source_filter(c4[0] if c4 else None, "detections", "det_source")
     customers = c1.multiselect(_label("detections", "Customer"), sorted(df_all["Customer"].unique()), key="det_cust")
     w = display.words(con())
     groups = c2.multiselect(_label("detections", "Group"), ["managed", "monitor"], format_func=w.get, key="det_group")
@@ -198,12 +216,14 @@ def page_detections():
     @st.fragment(run_every=refresh_every())
     def body():
         still_allowed()
-        last_pulled(["detections"])
+        last_pulled(["detections", "fusion_detections"])
         df = views.detections(con())
         m = st.columns(4)
         for i, s in enumerate(["critical", "high", "medium", "low"]):
             m[i].metric(s.capitalize(), int((df["Severity"] == s).sum()))
         total = len(df)
+        if sources:
+            df = df[df["Source"].isin(sources)]
         if cgroups:
             df = df[df["Customer group"].isin(cgroups)]
         if customers:
@@ -216,7 +236,7 @@ def page_detections():
         if df.empty:
             st.info("No detections match. Tick more severities above to see lower ones.")
         else:
-            table(df, "detections", hide=() if has_groups() else ("Customer group",), page="detections")
+            table(df, "detections", hide=hidden_columns(), page="detections")
         off = views.left_off(con())
         with st.expander("What was left off"):
             st.write(f"- {total - len(df)} detection(s) hidden by the filters above\n"
@@ -357,7 +377,7 @@ def page_status():
     def body():
         still_allowed()
         status = views.pull_status(con())
-        rows = [{"Data": views.KIND_NAMES[k], "Last successful pull": s["last_ok"],
+        rows = [{"Data": views.kind_name(k), "Last successful pull": s["last_ok"],
                  "State": "Running now" if s["running"] else ("Asked for" if s["requested"] else
                                                               ("Overdue" if s["overdue"] else "OK")),
                  "Next scheduled": s["next"], "Last result": s["last_message"]}
@@ -371,13 +391,13 @@ def page_status():
                        f"{t['last_ok']} is still in use. Reason: {t['last_message']}", icon="⚠️")
         for k in db.FUSION_KINDS:
             if k in status and status[k]["last_failed"]:
-                st.warning(f"The last {views.KIND_NAMES[k]} pull failed. The classic cases and detections aren't "
+                st.warning(f"The last {views.kind_name(k)} pull failed. Data from the old API isn't "
                            f"affected. Reason: {status[k]['last_message']}", icon="⚠️")
         if config.FUSION_ENABLED:
             fu = views.fusion_tenants(con())
-            st.subheader(f"Customers seen in Sophos Fusion ({len(fu)})")
-            st.caption("Collected, but not on the Open cases, Detections or wallboard pages yet: check anything under "
-                       "Open Fusion cases or High or critical in Sophos.")
+            st.subheader(f"Customers with data in the new API ({len(fu)})")
+            st.caption("These also appear on the Open cases, Detections and wallboard pages, marked New API. Being listed doesn't "
+                       "prove Sophos has upgraded a customer, only that the new API has returned something for it.")
             if fu.empty:
                 st.caption("None yet. After an update, the first look at every customer takes a few minutes.")
             else:
@@ -403,12 +423,12 @@ def page_status():
                 audit.record("pull requested", acc, IP, kind=kind)
                 st.success(f"Asked for: {label.lower()}. Refresh this page in a minute to see it finish.")
         if config.FUSION_ENABLED:
-            st.caption("Sophos Fusion (asks every customer, so it takes a few minutes):")
-            if st.button("Pull Fusion now", key="pull-fusion"):
+            st.caption("New API (asks every customer, so it takes a few minutes):")
+            if st.button("Pull new API now", key="pull-fusion"):
                 acc = need("data_operator")    # re-check on the server at the moment of the click
                 db.request_pull(con(), "fusion", acc["username"])
                 audit.record("pull requested", acc, IP, kind="fusion")
-                st.success("Asked for: Fusion cases and detections. Refresh this page in a few minutes.")
+                st.success("Asked for: cases and detections from the new API. Refresh this page in a few minutes.")
         if config.FIREWALLS_ENABLED:
             st.caption("Firewalls (the firewall collector):")
             cols = st.columns(4)

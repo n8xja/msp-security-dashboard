@@ -33,9 +33,8 @@ FIRST_NEW = dt.timedelta(days=1)      # read instead when that is too much for o
 FIRST_PAUSE = 1.0                     # seconds between customers when many are asked at once
 MIN_SECONDS = 45                      # a pull gets at least this long, even if a classic pull is due
 FULL_EVERY = dt.timedelta(hours=24)   # how often the whole detections window is read again
-REFUSED = re.compile(r"\b(FORBIDDEN|ACCESS_DENIED|PERMISSION_DENIED|TENANT_NOT_FOUND)\b")   # this customer only, not an outage
 STOP_AFTER = 3                        # failures in a row (not refusals) before a pull gives up
-COMPUTER = re.compile(r"host|device|computer|endpoint|server", re.IGNORECASE)
+COMPUTER = ("endpoint", "observedhost", "host")      # kinds of things that are computers, best first
 
 
 def _iso(t):
@@ -54,8 +53,18 @@ def _rows(v):
     return [i for i in v if isinstance(i, dict)] if isinstance(v, list) else []
 
 
+def _number(v):
+    """A number, also when it came as text ("0.9"); None for anything else."""
+    try:
+        v = float(v) if isinstance(v, (int, float, str)) and not isinstance(v, bool) else None
+    except (ValueError, OverflowError):
+        return None
+    return v if v is not None and math.isfinite(v) else None
+
+
 def _whole(v):
-    return v if isinstance(v, int) and not isinstance(v, bool) and abs(v) < 2 ** 53 else None
+    v = _number(v)
+    return int(v) if v is not None and v == int(v) and abs(v) < 2 ** 53 else None
 
 
 def _time(v):
@@ -74,17 +83,12 @@ def _id(record):
 
 
 def _score(v):
-    """A Fusion severity (0 to 1), or None."""
-    ok = isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1
-    return round(float(v), 4) if ok else None
+    """A Fusion severity (0 to 1), or None. Above the scale is kept, and so counts as critical."""
+    v = _number(v)
+    return round(v, 4) if v is not None and v >= 0 else None
 
 
-def severity(score):
-    """Sophos's own words for the 0-1 scale (config.FUSION_SEVERITY_FROM)."""
-    for name, start in config.FUSION_SEVERITY_FROM:
-        if score is not None and score >= start:
-            return name
-    return "informational"
+severity = rules.new_detection_severity
 
 
 def entities(d):
@@ -94,36 +98,52 @@ def entities(d):
 
 
 def store_case(con, tenant_id, c, fetched):
-    closed = rules.parse_time(_s(c.get("closedAt")))
-    if closed and closed < dt.datetime.now(UTC) - dt.timedelta(days=config.RETENTION_DAYS):
-        return                  # already past the retention limit; prune() would only delete it again
+    """Stores one case. Returns True if its severity couldn't be read."""
+    closed, status, severity = (rules.parse_time(_s(c.get("closedAt"))), _s(_d(c.get("primaryStatus")).get("name")),
+                                _whole(c.get("severity")))
+    is_open = rules.new_case_is_open({"status": status, "closed_at": closed})
+    if closed and not is_open and closed < dt.datetime.now(UTC) - dt.timedelta(days=config.RETENTION_DAYS):
+        # Already past the retention limit. An older copy, perhaps still open, goes too
+        con.execute("DELETE FROM fusion_cases WHERE tenant_id=? AND id=?", (tenant_id, _id(c)))
+        return False
     con.execute(
         "INSERT OR REPLACE INTO fusion_cases (tenant_id, id, short_id, name, severity, status, managed_by, type, verdict, "
         "detection_count, created_at, updated_at, closed_at, raw, fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (tenant_id, _id(c), _s(c.get("shortId")), _s(c.get("title")), _whole(c.get("severity")),
-         _s(_d(c.get("primaryStatus")).get("name")), _s(c.get("managedBy")), _s(_d(c.get("type")).get("name")),
+        (tenant_id, _id(c), _s(c.get("shortId")), _s(c.get("title")), severity, status,
+         _s(c.get("managedBy")), _s(_d(c.get("type")).get("name")),
          _s(_d(c.get("primaryVerdict")).get("name")), _whole(c.get("detectionsCount")),
          _s(c.get("createdAt")) or None, _s(c.get("updatedAt")) or None, _s(c.get("closedAt")) or None,
          json.dumps(c, separators=(",", ":")), fetched))
+    return severity is None
 
 
 def store_detection(con, tenant_id, d, fetched):
+    """Stores one detection. Returns True if its severity couldn't be read."""
     meta = _d(d.get("metadata"))
-    device = next((name for kind, name in entities(d) if name and COMPUTER.search(kind)), "")
+    score = _score(meta.get("severity"))
+    named = entities(d)
+    device = next((name for want in COMPUTER for kind, name in named if name and kind.lower() == want), "")
     con.execute(
         "INSERT OR REPLACE INTO fusion_detections (tenant_id, id, time, severity, title, status, device, techniques, sensors, "
         "raw, fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (tenant_id, _id(d), _time(meta.get("created_at")) or fetched, _score(meta.get("severity")), _s(meta.get("title")),
+        (tenant_id, _id(d), _time(meta.get("created_at")) or fetched, score, _s(meta.get("title")),
          _s(d.get("status")), device, ", ".join(_s(x) for x in d.get("attack_technique_ids") or [] if _s(x)),
          ", ".join(_s(x) for x in d.get("sensor_types") or [] if _s(x)), json.dumps(d, separators=(",", ":")), fetched))
+    return score is None
 
 
 def to_ask(con, tenants, kind, every, everyone=False):
-    """Which of these customers to ask now, longest wait first: those in Fusion, those never asked, and a share of the rest."""
+    """Which of these customers to ask now: those with data first, then those never asked and a share of the rest,
+    each longest wait first. Of those with data that failed last time only two come right after the ones that
+    didn't: fewer than STOP_AFTER, so they can't stop every pull before it reaches the rest."""
     seen = {r["tenant_id"] for r in con.execute("SELECT tenant_id FROM fusion_tenants")}
-    tried = {r["tenant_id"]: r["last_try"] or "" for r in
-             con.execute("SELECT tenant_id, last_try FROM tenant_pull WHERE kind=?", (kind,))}
+    pulls = {r["tenant_id"]: r for r in
+             con.execute("SELECT tenant_id, last_try, last_status FROM tenant_pull WHERE kind=?", (kind,))}
+    tried = {i: p["last_try"] or "" for i, p in pulls.items()}
+    first = {i for i in seen if i not in pulls or pulls[i]["last_status"] == "ok"}
     queue = sorted(tenants, key=lambda t: tried.get(t["id"], ""))
+    second = [t["id"] for t in queue if t["id"] in seen - first][:STOP_AFTER - 1]
+    queue.sort(key=lambda t: 0 if t["id"] in first else 1 if t["id"] in second else 2)      # keeps the order within each
     if everyone:
         return queue
     rest = [t["id"] for t in queue if t["id"] not in seen and t["id"] in tried]
@@ -132,22 +152,22 @@ def to_ask(con, tenants, kind, every, everyone=False):
 
 
 def _store(con, tenant_id, items, store):
-    """Stores one customer's records and returns how many were too odd to store."""
-    fetched, odd = db.now(), 0
+    """Stores one customer's records. Returns how many were too odd to store, and how many had no readable severity."""
+    fetched, odd, unrated = db.now(), 0, 0
     for i in items:
         try:
-            store(con, tenant_id, i, fetched)
+            unrated += bool(store(con, tenant_id, i, fetched))
         except (ValueError, TypeError, OverflowError):     # e.g. broken characters; the others still count
             odd += 1
     if items:
         con.execute("INSERT INTO fusion_tenants (tenant_id, first_seen, last_data) VALUES (?,?,?) "
                     "ON CONFLICT(tenant_id) DO UPDATE SET last_data=excluded.last_data", (tenant_id, fetched, fetched))
-    return odd
+    return odd, unrated
 
 
 def _pull(con, tenants, kind, every, everyone, now, give_way, read, store):
     asked = to_ask(con, tenants, kind, every, everyone)
-    done = skipped = in_a_row = odd = 0
+    done = skipped = in_a_row = odd = unrated = 0
     left = ""
     started = time.monotonic()
     pause = config.PAUSE_BETWEEN_TENANTS if len(asked) < 40 else max(FIRST_PAUSE, config.PAUSE_BETWEEN_TENANTS)
@@ -161,9 +181,10 @@ def _pull(con, tenants, kind, every, everyone, now, give_way, read, store):
             in_a_row = 0
         except SophosError as e:
             problem, busy = str(e), e.status == 429
-            in_a_row = 0 if e.status in (403, 404) or REFUSED.search(problem) else in_a_row + 1
+            in_a_row = 0 if e.status in (403, 404) or rules.new_api_refused(problem) else in_a_row + 1
         try:
-            bad = _store(con, t["id"], items, store)
+            bad, blank = _store(con, t["id"], items, store)
+            unrated += blank
             if bad:
                 odd += bad
                 log.warning("%s: %s odd records left out for %s", kind, bad, rules.tenant_name(t))
@@ -184,13 +205,24 @@ def _pull(con, tenants, kind, every, everyone, now, give_way, read, store):
         if in_a_row >= STOP_AFTER:
             raise SophosError(f"Stopped after {STOP_AFTER} failures in a row (last: {problem}). Classic data isn't affected")
         time.sleep(pause)
-    return done, skipped, " ".join(filter(None, (left, f"({odd} odd records left out)" if odd else "")))
+    return done, skipped, " ".join(filter(None, (
+        left, f"({odd} odd records left out)" if odd else "",
+        f"({unrated} without a severity we can read, shown as informational)" if unrated else "")))
 
 
 def pull_cases(api, con, tenants, now=None, everyone=False, give_way=None):
     """Every case, every time: there are few, and a moved customer's old cases may arrive with old dates."""
+    def read(t):
+        items, problem = api.fusion_cases(t["id"])
+        if not problem:             # the whole list: a case no longer on it mustn't stay open here for ever
+            have = {i.get("id") for i in items}
+            gone = [(t["id"], r["id"]) for r in con.execute("SELECT id FROM fusion_cases WHERE tenant_id=?", (t["id"],))
+                    if r["id"] not in have]
+            con.executemany("DELETE FROM fusion_cases WHERE tenant_id=? AND id=?", gone)
+        return items, problem
+
     return _pull(con, tenants, "fusion_cases", config.CASES_EVERY_MINUTES, everyone, now or dt.datetime.now(UTC), give_way,
-                 lambda t: api.fusion_cases(t["id"]), store_case)
+                 read, store_case)
 
 
 def pull_detections(api, con, tenants, now=None, everyone=False, give_way=None):
@@ -232,4 +264,6 @@ def pull_detections(api, con, tenants, now=None, everyone=False, give_way=None):
 def prune(con, cutoff):
     """The same retention as the classic data: open cases are always kept."""
     con.execute("DELETE FROM fusion_detections WHERE time < ?", (cutoff,))
-    con.execute("DELETE FROM fusion_cases WHERE closed_at < ?", (cutoff,))
+    old = [(r["tenant_id"], r["id"]) for r in con.execute(
+        "SELECT tenant_id, id, status, closed_at FROM fusion_cases WHERE COALESCE(closed_at, updated_at) < ?", (cutoff,)) if not rules.new_case_is_open(dict(r))]
+    con.executemany("DELETE FROM fusion_cases WHERE tenant_id=? AND id=?", old)

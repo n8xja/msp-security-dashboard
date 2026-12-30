@@ -49,7 +49,7 @@ def test_page_escapes_everything_and_warns_when_late(filled):
     assert "<script>" not in out and "&lt;script&gt;" in out
     assert "&quot;&gt;&lt;b&gt;" in out
     assert "Not up to date" in out                       # no pull recorded in this test data
-    data["overdue"] = False
+    data["overdue"] = data["new_overdue"] = False
     assert "Not up to date" not in wallboard.page(data, LABELS)
 
 

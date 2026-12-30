@@ -47,26 +47,26 @@ def main():
         print(f"Result:          {rules.managed_label(managed)}")
         for kind in ("cases", "detections", *db.FUSION_KINDS):
             p = db.tenant_pull(con, t["id"], kind)
-            print(f"Last {kind:<17} ok: {views.local(p.get('last_ok')) or 'never'}   "
+            print(f"Last {views.kind_name(kind):<21} ok: {views.local(p.get('last_ok')) or 'never'}   "
                   f"last try: {views.local(p.get('last_try')) or 'never'} ({p.get('last_status') or '-'})")
-        print("\nCases stored (newest first):")
+        print("\nOld API cases stored (newest first):")
         for c in con.execute("SELECT * FROM cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20", (t["id"],)):
             shown = "shown" if rules.case_visible(dict(c)) else "not shown (closed too long ago)"
             print(f"  {views.local(c['created_at'])}  {c['severity']:<13} {c['status']:<15} {c['id']}  {shown}")
             print(f"      {c['name']}")
-        print("\nDetections stored (newest 20):")
+        print("\nOld API detections stored (newest 20):")
         for d in con.execute("SELECT * FROM detections WHERE tenant_id=? ORDER BY time DESC LIMIT 20", (t["id"],)):
             print(f"  {views.local(d['time'])}  score {d['severity']} = {rules.detection_severity(d['severity']):<13} "
                   f"{d['rule']}  on {d['device']}")
-        print("\nSophos Fusion cases stored (newest 20):")
+        print("\nNew API cases stored (newest 20):")
         for c in con.execute("SELECT * FROM fusion_cases WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20", (t["id"],)):
             print(f"  {views.local(c['created_at'])}  severity {c['severity']}  {c['status']:<15} {c['short_id']}  "
-                  f"{'closed' if c['closed_at'] else 'open'}  handled by {c['managed_by'] or '-'}")
+                  f"{'open' if rules.new_case_is_open(dict(c)) else 'closed'}  handled by {c['managed_by'] or '-'}")
             print(f"      {c['name']}")
-        print("\nSophos Fusion detections stored (newest 20):")
+        print("\nNew API detections stored (newest 20):")
         rows = [dict(r) for r in con.execute("SELECT * FROM fusion_detections WHERE tenant_id=? ORDER BY time DESC", (t["id"],))]
         for d in rows[:20]:
-            print(f"  {views.local(d['time'])}  score {d['severity']} = {fusion.severity(d['severity']):<13} "
+            print(f"  {views.local(d['time'])}  score {d['severity']} = {rules.new_detection_severity(d['severity']):<13} "
                   f"{d['title']}  on {d['device'] or '-'}")
         kinds = Counter(k or "(none)" for d in rows for k, _ in fusion.entities(json.loads(d["raw"])))
         if rows:
