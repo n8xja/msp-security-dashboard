@@ -115,7 +115,7 @@ def test_pull_now_buttons_only_for_data_operator(app_env, monkeypatch):
     make_user("pat", roles=("viewer", "settings_admin"))
     assert not as_user("pat", "page_status").button
     make_user("pat", roles=("viewer", "data_operator"))
-    assert len(as_user("pat", "page_status").button) == 4
+    assert len(as_user("pat", "page_status").button) == 5
 
 
 def test_customer_manager_cannot_hide_and_super_admin_cannot_override(app_env, monkeypatch):

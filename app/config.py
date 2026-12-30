@@ -82,6 +82,14 @@ FW_STALE_HOURS = _int("FW_STALE_HOURS", 24, 1, 720)              # licences not 
 CASES_EVERY_MINUTES = _int("CASES_EVERY_MINUTES", 5, 1, 1440)
 DETECTIONS_EVERY_MINUTES = _int("DETECTIONS_EVERY_MINUTES", 15, 1, 1440)
 TENANTS_EVERY_HOURS = _int("TENANTS_EVERY_HOURS", 24, 1, 168)
+# Sophos Fusion, read beside the classic Cases and Detections APIs (see app/fusion.py). On unless FUSION_ENABLED=false.
+_fusion = _env("FUSION_ENABLED", "true").lower()
+FUSION_ENABLED = _fusion not in ("false", "no", "0", "off")
+if _fusion not in ("true", "yes", "1", "on", "false", "no", "0", "off", ""):
+    PROBLEMS.append(f"FUSION_ENABLED={_fusion} should be true or false; using true.")
+FUSION_CHECK_MINUTES = _int("FUSION_CHECK_MINUTES", 60, 15, 1440)
+# Sophos's published bands for Fusion's 0-1 severity: each word starts at this score
+FUSION_SEVERITY_FROM = [("critical", 0.8), ("high", 0.6), ("medium", 0.4), ("low", 0.2), ("informational", 0.0)]
 PAUSE_BETWEEN_TENANTS = 0.3          # seconds; being polite to the Sophos API
 
 # ------------------------------------------------------------- what's shown --

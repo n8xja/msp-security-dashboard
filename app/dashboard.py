@@ -369,6 +369,19 @@ def page_status():
         if t["last_failed"]:
             st.warning("The last customer-list pull failed, so the list from "
                        f"{t['last_ok']} is still in use. Reason: {t['last_message']}", icon="⚠️")
+        for k in db.FUSION_KINDS:
+            if k in status and status[k]["last_failed"]:
+                st.warning(f"The last {views.KIND_NAMES[k]} pull failed. The classic cases and detections aren't "
+                           f"affected. Reason: {status[k]['last_message']}", icon="⚠️")
+        if config.FUSION_ENABLED:
+            fu = views.fusion_tenants(con())
+            st.subheader(f"Customers seen in Sophos Fusion ({len(fu)})")
+            st.caption("Collected, but not on the Open cases, Detections or wallboard pages yet: check anything under "
+                       "Open Fusion cases or High or critical in Sophos.")
+            if fu.empty:
+                st.caption("None yet. After an update, the first look at every customer takes a few minutes.")
+            else:
+                table(fu, "fusion")
         sk = views.skipped_tenants(con())
         st.subheader(f"Customers skipped at the last pull ({len(sk)})")
         if sk.empty:
@@ -389,6 +402,13 @@ def page_status():
                 db.request_pull(con(), kind, acc["username"])
                 audit.record("pull requested", acc, IP, kind=kind)
                 st.success(f"Asked for: {label.lower()}. Refresh this page in a minute to see it finish.")
+        if config.FUSION_ENABLED:
+            st.caption("Sophos Fusion (asks every customer, so it takes a few minutes):")
+            if st.button("Pull Fusion now", key="pull-fusion"):
+                acc = need("data_operator")    # re-check on the server at the moment of the click
+                db.request_pull(con(), "fusion", acc["username"])
+                audit.record("pull requested", acc, IP, kind="fusion")
+                st.success("Asked for: Fusion cases and detections. Refresh this page in a few minutes.")
         if config.FIREWALLS_ENABLED:
             st.caption("Firewalls (the firewall collector):")
             cols = st.columns(4)

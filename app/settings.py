@@ -52,6 +52,9 @@ class Spec:
 SPECS = [
     Spec("CASES_EVERY_MINUTES", "Schedule", "Pull cases every (minutes)", "int", 5, 1, 1440),
     Spec("DETECTIONS_EVERY_MINUTES", "Schedule", "Pull detections every (minutes)", "int", 15, 1, 1440),
+    Spec("FUSION_CHECK_MINUTES", "Schedule", "Look for customers new to Sophos Fusion every (minutes)", "int", 60, 15, 1440,
+         help="Customers already seen in Sophos Fusion are read as often as cases and detections. The rest are asked "
+              "in turns, each about this often."),
     Spec("TENANTS_EVERY_HOURS", "Schedule", "Pull the customer list every (hours)", "int", 24, 1, 168),
     Spec("FIREWALLS_EVERY_MINUTES", "Schedule", "Pull the firewall list every (minutes)", "int", 15, 5, 1440),
     Spec("FIRMWARE_EVERY_HOURS", "Schedule", "Check firewalls for firmware updates every (hours)", "int", 6, 1, 168),

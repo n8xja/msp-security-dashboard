@@ -4,6 +4,7 @@ Runs three schedules, one pull at a time so they never overlap:
   tenants     every TENANTS_EVERY_HOURS     (tenant list, product codes, Managed rule)
   cases       every CASES_EVERY_MINUTES     (only cases changed since the last pull)
   detections  every DETECTIONS_EVERY_MINUTES
+  fusion_cases, fusion_detections   on the same two schedules, from Sophos Fusion (see app/fusion.py)
 
 Admins can ask for a pull now from the dashboard; the request waits in the
 database and is picked up within a few seconds.
@@ -17,7 +18,7 @@ import logging
 import sys
 import time
 
-from . import config, db, rules, settings
+from . import config, db, fusion, rules, settings
 from .sophos import Sophos, SophosError
 from .tenantapi import TenantApi, TenantApiError
 
@@ -281,18 +282,27 @@ def prune(con, now=None):
     marks = ",".join("?" * len(config.CASE_CLOSED_STATUSES)) or "''"
     con.execute(f"DELETE FROM cases WHERE LOWER(status) IN ({marks}) AND COALESCE(resolved_at, updated_at) < ?",
                 (*config.CASE_CLOSED_STATUSES, cutoff))
+    fusion.prune(con, cutoff)
     con.execute("DELETE FROM pulls WHERE started < ?", (cutoff,))
     con.commit()
 
 
 # ---------------------------------------------------------------- schedule --
-JOBS = {"tenants": pull_tenants, "cases": pull_cases, "detections": pull_detections}
+def _fusion(pull):
+    """A Fusion pull that gives way as soon as a classic pull is due."""
+    return lambda api, con, **kw: pull(api, con, tenants_to_collect(con),
+                                       give_way=lambda: any(k in db.KINDS for k in due(con)), **kw)
+
+
+JOBS = {"tenants": pull_tenants, "cases": pull_cases, "detections": pull_detections,
+        "fusion_cases": _fusion(fusion.pull_cases),
+        "fusion_detections": _fusion(fusion.pull_detections)}
 
 
 def interval(kind):
     return {"tenants": dt.timedelta(hours=config.TENANTS_EVERY_HOURS),
             "cases": dt.timedelta(minutes=config.CASES_EVERY_MINUTES),
-            "detections": dt.timedelta(minutes=config.DETECTIONS_EVERY_MINUTES)}[kind]
+            "detections": dt.timedelta(minutes=config.DETECTIONS_EVERY_MINUTES)}[kind.removeprefix("fusion_")]
 
 
 def due(con, now=None):
@@ -300,7 +310,7 @@ def due(con, now=None):
     now = now or dt.datetime.now(UTC)
     out = []
     has_tenants = con.execute("SELECT 1 FROM tenants LIMIT 1").fetchone() is not None
-    for kind in db.KINDS:
+    for kind in db.collector_kinds():
         if kind != "tenants" and not has_tenants:
             continue
         last = con.execute("SELECT started FROM pulls WHERE kind=? ORDER BY id DESC LIMIT 1", (kind,)).fetchone()
@@ -314,7 +324,9 @@ def run_job(api, con, kind, requested_by=None):
     pull_id = db.start_pull(con, kind, requested_by)
     log.info("pull %s started%s", kind, f" (asked for by {requested_by})" if requested_by else "")
     try:
-        done, skipped, *note = JOBS[kind](api, con)
+        # A Fusion pull somebody asked for asks every customer, not just this turn's share
+        extra = {"everyone": True} if requested_by and kind in db.FUSION_KINDS else {}
+        done, skipped, *note = JOBS[kind](api, con, **extra)
     except (SophosError, TenantApiError) as e:
         db.finish_pull(con, pull_id, False, 0, 0, str(e))
         log.error("pull %s failed: %s", kind, e)
@@ -332,9 +344,9 @@ def run_job(api, con, kind, requested_by=None):
 def tick(api, con, now=None):
     """One pass of the loop: tenants, then cases, then detections, each if asked for or due."""
     settings.apply(con)          # settings saved on Admin -> Settings take effect without a restart
-    requested = db.take_requests(con)
+    requested = db.take_requests(con, db.KINDS + db.FUSION_KINDS)
     ran = []
-    for kind in db.KINDS:
+    for kind in db.collector_kinds():
         if kind in requested or kind in due(con, now):
             run_job(api, con, kind, requested.get(kind))
             ran.append(kind)
@@ -353,7 +365,7 @@ def main():
         while True:
             time.sleep(3600)
     con = db.connect()
-    db.mark_unfinished_pulls(con)
+    db.mark_unfinished_pulls(con, db.KINDS + db.FUSION_KINDS)
     settings.apply(con)
     api = Sophos()
     log.info("Collector started: cases every %s min, detections every %s min, tenants every %s h",

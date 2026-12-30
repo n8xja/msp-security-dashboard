@@ -27,8 +27,21 @@ TIMEOUT = (10, 60)          # seconds to connect, seconds to wait for an answer
 SAFE_WORD = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 # Tenant hosts come from Sophos's tenant list; only ever send our token to a real Sophos host.
 SOPHOS_HOST = re.compile(r"https://api-[a-z0-9]+\.central\.sophos\.com")      # used with fullmatch
+# Search states that mean the answer isn't complete, though it arrives as HTTP 200
+FUSION_UNFINISHED = {"FAILED", "ERROR", "TIMEOUT", "RUNNING", "PENDING", "PARTIAL", "CANCELLED"}
+FUSION_CASE_PAGE, FUSION_DETECTION_PAGE = 100, 500
+FUSION_ONCE = {"attempts": 1, "timeout": (10, 30)}      # the collector's Fusion calls never wait and retry
+FUSION_SECONDS = 60                                     # no further pages for one customer after this long
+FUSION_CASES = """query DashboardCases($a: CasesArguments!) { cases(arguments: $a) { totalCount cases {
+  id shortId title severity createdAt updatedAt closedAt managedBy assigneeId detectionsCount
+  primaryStatus { name } primaryVerdict { name } type { name } } } }"""
+FUSION_DETECTIONS = """query DashboardDetections($in: SearchRequestInput) { detectionSearch(in: $in) { status alerts {
+  total_results list { id status sensor_types attack_technique_ids
+  metadata { title severity created_at { seconds } first_seen_at { seconds } }
+  source_entities { display_name subtype } target_entities { display_name subtype } } } } }"""
 RUN_ID = re.compile(r"[0-9a-fA-F-]{8,64}")                                       # a query ID (UUID)
-MAX_PAGES = {"tenants": 100, "cases": 200, "detections": 100, "firewall_licences": 100, "firewalls": 50}
+MAX_PAGES = {"tenants": 100, "cases": 200, "detections": 100, "firewall_licences": 100, "firewalls": 50,
+             "fusion_cases": 50, "fusion_detections": 20}
 FIRMWARE_BATCH = 1000       # Sophos's limit on firewalls per firmware check
 log = logging.getLogger("collector")
 
@@ -164,7 +177,7 @@ class Sophos:
 
     # ---- one HTTP call, with retries -------------------------------------------
     def call(self, method, url, headers=None, params=None, json=None, ok=(200, 201),
-             renew_token=True, **options):
+             renew_token=True, attempts=ATTEMPTS, timeout=TIMEOUT, **options):
         """Returns the JSON body (a dict). Raises SophosError (with .status) for anything else.
 
         GETs are retried on 429, 5xx and network errors. A POST (which starts a
@@ -173,11 +186,11 @@ class Sophos:
         to sign in again (for an API that may not accept this key at all).
         """
         last = "no answer"
-        for attempt in range(ATTEMPTS):
-            final = attempt == ATTEMPTS - 1
+        for attempt in range(attempts):
+            final = attempt == attempts - 1
             h = {"Authorization": f"Bearer {self.token()}", "Accept": "application/json", **(headers or {})}
             try:
-                r = self.session.request(method, url, headers=h, params=params, json=json, timeout=TIMEOUT,
+                r = self.session.request(method, url, headers=h, params=params, json=json, timeout=timeout,
                                          **options)
             except requests.RequestException as e:
                 if final or method != "GET":
@@ -202,7 +215,7 @@ class Sophos:
             if not isinstance(d, dict):
                 raise SophosError("Sophos answered in an unexpected format")
             return d
-        raise SophosError(f"Gave up after {ATTEMPTS} attempts (last: {last})", 429)
+        raise SophosError(f"Gave up after {attempts} attempts (last: {last})", 429)
 
     @staticmethod
     def _wait(r, attempt):
@@ -301,8 +314,8 @@ class Sophos:
         """One page of a tenant's open alerts (common/v1/alerts, raw response)."""
         return self.call("GET", f"{check_host(api_host)}/common/v1/alerts", self._tenant(tenant_id), params)
 
-    # ---- Sophos Fusion (GraphQL, tenant level; only the probe uses it so far) --------
-    def fusion_query(self, tenant_id, document, variables=None, partner_header=False):
+    # ---- Sophos Fusion (GraphQL, tenant level) -----------------------------------
+    def fusion_query(self, tenant_id, document, variables=None, partner_header=False, **options):
         """Runs one read-only GraphQL query for a tenant and returns its 'data'.
 
         Sophos reports GraphQL errors with HTTP 200, so those are raised here as SophosError too.
@@ -313,7 +326,7 @@ class Sophos:
         headers = {**(self._partner() if partner_header else {}), **self._tenant(tenant_id)}
         try:
             d = self.call("POST", FUSION, headers, json={"query": document, "variables": variables or {}},
-                          renew_token=False, allow_redirects=False)
+                          renew_token=False, allow_redirects=False, **options)
         except SophosError as e:
             m = re.match(r"HTTP \d+ (.+)", str(e))
             if m and e.status:
@@ -324,6 +337,45 @@ class Sophos:
         if not isinstance(d.get("data"), dict):
             raise SophosError("Sophos Fusion answered without any data")
         return d["data"]
+
+    def _fusion_pages(self, kind, size, read):
+        """Reads every page. Returns (records, '') or (what was read, why it isn't all of it)."""
+        found, got, total, started = {}, 0, 0, time.monotonic()
+        for page in range(MAX_PAGES[kind]):
+            rows, total = read(page)
+            if not isinstance(rows, list) or not isinstance(total, int) or isinstance(total, bool):
+                raise SophosError("Sophos Fusion answered in an unexpected format")
+            for n, r in enumerate(rows, got):
+                r = r if isinstance(r, dict) else {}
+                found[r["id"] if isinstance(r.get("id"), str) else n] = r      # one without an ID is left out when storing
+            got += len(rows)
+            if len(rows) < size or (page + 1) * size >= total or time.monotonic() - started > FUSION_SECONDS:
+                break
+        return list(found.values()), f"Only {got} of {total} could be read" if got < total else ""
+
+    def fusion_cases(self, tenant_id):
+        """All of a tenant's Fusion cases. Asked once, without retries: the next pull comes soon enough."""
+        def read(page):
+            a = {"pagination": {"offset": {"page": page + 1, "perPage": FUSION_CASE_PAGE}}}
+            d = self.fusion_query(tenant_id, FUSION_CASES, {"a": a}, **FUSION_ONCE).get("cases")
+            d = d if isinstance(d, dict) else {}
+            return d.get("cases"), d.get("totalCount")
+        return self._fusion_pages("fusion_cases", FUSION_CASE_PAGE, read)
+
+    def fusion_detections(self, tenant_id, since, until):
+        """A tenant's Fusion detections between two times (ISO, UTC), whatever their severity."""
+        def read(page):
+            d = self.fusion_query(tenant_id, FUSION_DETECTIONS, {"in": {
+                "cql_query": f"from alert where severity >= 0.0 earliest='{since}' latest='{until}'",
+                "limit": FUSION_DETECTION_PAGE, "offset": page * FUSION_DETECTION_PAGE}},
+                **FUSION_ONCE).get("detectionSearch")
+            d = d if isinstance(d, dict) else {}
+            if str(d.get("status") or "").upper() in FUSION_UNFINISHED:
+                raise SophosError("Sophos Fusion couldn't finish the detections search")
+            alerts = d.get("alerts") if isinstance(d.get("alerts"), dict) else {}
+            rows, total = alerts.get("list"), alerts.get("total_results")
+            return ([] if rows is None and total == 0 else rows), total
+        return self._fusion_pages("fusion_detections", FUSION_DETECTION_PAGE, read)
 
     # ---- full reads used by the collector ----------------------------------------
     def cases(self, tenant_id, api_host, updated_after=None, page_size=50):

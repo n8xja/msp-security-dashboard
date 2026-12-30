@@ -87,6 +87,14 @@ class FakeApi:
             raise SophosError("HTTP 403 forbidden", 403)
         return [d for d in DETECTIONS.get(tid, []) if since <= d["time"] <= until]
 
+    def fusion_cases(self, tid):
+        self.calls.append(("fusion_cases", tid))
+        return [], ""
+
+    def fusion_detections(self, tid, since, until):
+        self.calls.append(("fusion_detections", tid, since, until))
+        return [], ""
+
 
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):

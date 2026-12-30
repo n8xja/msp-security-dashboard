@@ -53,7 +53,7 @@ def test_schedule_and_manual_requests(con, monkeypatch):
     api = FakeApi()
     assert collector.due(con, NOW) == ["tenants"]               # nothing else until tenants exist
     ran = collector.tick(api, con)
-    assert ran == ["tenants", "cases", "detections"]
+    assert ran == ["tenants", "cases", "detections", "fusion_cases", "fusion_detections"]
     assert collector.due(con, dt.datetime.now(dt.timezone.utc)) == []   # all just ran
     db.request_pull(con, "detections", "pat")
     assert collector.tick(api, con) == ["detections"]
